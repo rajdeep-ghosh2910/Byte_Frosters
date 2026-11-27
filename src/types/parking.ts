@@ -26,8 +26,6 @@ export interface ParkingSlot {
   pricePerHour?: number; // overrides location base rate if set
   /** Used when slot is temporarily held by another simulated driver */
   heldUntil?: number;
-  lockId?: string;
-  lockedByMe?: boolean;
 }
 
 export interface ParkingZoneFloor {

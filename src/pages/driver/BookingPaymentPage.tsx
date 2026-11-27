@@ -61,18 +61,14 @@ export const BookingPaymentPage: React.FC = () => {
     );
   }
 
-  const handlePay = async (e: React.FormEvent) => {
+  const handlePay = (e: React.FormEvent) => {
     e.preventDefault();
     setProcessing(true);
-    try {
-      await confirmMockPayment(method);
-      const latestId = useParkViewStore.getState().activeBooking?.id ?? activeBooking.id;
-      navigate(`/driver/hold/${latestId}`, { replace: true });
-    } catch {
-      // toast already surfaced by store
-    } finally {
+    setTimeout(() => {
+      confirmMockPayment(method);
       setProcessing(false);
-    }
+      navigate(`/driver/hold/${activeBooking.id}`, { replace: true });
+    }, 650);
   };
 
   return (

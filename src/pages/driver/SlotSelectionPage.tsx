@@ -20,8 +20,6 @@ export const SlotSelectionPage: React.FC = () => {
   );
   const selectedSlotId = useParkViewStore((s) => s.selectedSlotId);
   const selectSlot = useParkViewStore((s) => s.selectSlot);
-  const activeCheckoutLock = useParkViewStore((s) => s.activeCheckoutLock);
-  const wsConnected = useParkViewStore((s) => s.wsConnected);
   const startBookingPayment = useParkViewStore((s) => s.startBookingPayment);
   const tickSimulatedLotActivity = useParkViewStore(
     (s) => s.tickSimulatedLotActivity
@@ -90,21 +88,13 @@ export const SlotSelectionPage: React.FC = () => {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {wsConnected && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                Live WS Locks
-              </span>
-            )}
-            <div className="rounded-2xl border border-black/10 bg-white px-4 py-2 text-right">
-              <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#717889]">
-                Rate
-              </span>
-              <span className="font-mono-tabular text-base font-bold text-emerald-700">
-                ₹{location.pricePerHour}/hr
-              </span>
-            </div>
+          <div className="rounded-2xl border border-black/10 bg-white px-4 py-2 text-right">
+            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#717889]">
+              Rate
+            </span>
+            <span className="font-mono-tabular text-base font-bold text-emerald-700">
+              ₹{location.pricePerHour}/hr
+            </span>
           </div>
         </header>
 
@@ -149,10 +139,7 @@ export const SlotSelectionPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-[#4B5262]">
-                  {activeZone.shortLabel} • 1 hr min prepaid •{' '}
-                  {activeCheckoutLock
-                    ? `Temp lock ${activeCheckoutLock.lockId} active`
-                    : 'Held 15:00 on pay'}
+                  {activeZone.shortLabel} • 1 hr min prepaid • Held 15:00 on pay
                 </p>
               </div>
 

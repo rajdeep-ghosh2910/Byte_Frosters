@@ -1,8 +1,7 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { ToastViewport } from './components/shared/ToastViewport';
-import { useParkViewStore } from './store/useParkViewStore';
 import { SplashPage } from './pages/SplashPage';
 import { LoginPage } from './pages/LoginPage';
 import { DriverDiscoverPage } from './pages/driver/DriverDiscoverPage';
@@ -22,12 +21,6 @@ import { MallCamerasPage } from './pages/mall/MallCamerasPage';
 import { GovernmentPortalPage } from './pages/government/GovernmentPortalPage';
 
 export const App: React.FC = () => {
-  const initRealtimeSync = useParkViewStore((s) => s.initRealtimeSync);
-
-  useEffect(() => {
-    initRealtimeSync();
-  }, [initRealtimeSync]);
-
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>

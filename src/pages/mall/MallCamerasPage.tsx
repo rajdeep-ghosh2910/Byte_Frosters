@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { Cctv, Plus, ScanEye, Wifi } from 'lucide-react';
+import { Cctv, Plus, Wifi } from 'lucide-react';
 import { PortalNavItem, RolePortalShell } from '../../components/shared/RolePortalShell';
 import { CameraOverlay, HudBox } from '../../components/shared/CameraOverlay';
 import { MALL_NAV } from './MallDashboardPage';
 import { useParkViewStore } from '../../store/useParkViewStore';
-import { parkViewApi } from '../../lib/api';
 
 const INITIAL_MALL_HUD_BOXES: HudBox[] = [
   { id: 'A01', label: 'A01 • CAR 98%', x: 8, y: 16, w: 17, h: 24, status: 'occupied' },
@@ -25,14 +24,11 @@ const INITIAL_MALL_HUD_BOXES: HudBox[] = [
 export const MallCamerasPage: React.FC = () => {
   const mallCameras = useParkViewStore((s) => s.mallCameras);
   const addMallCamera = useParkViewStore((s) => s.addMallCamera);
-  const pushToast = useParkViewStore((s) => s.pushToast);
 
   const [selectedCamId, setSelectedCamId] = useState(
     mallCameras[0]?.id ?? ''
   );
   const [boxes, setBoxes] = useState<HudBox[]>(INITIAL_MALL_HUD_BOXES);
-  const [cvFrameB64, setCvFrameB64] = useState<string | null>(null);
-  const [runningCv, setRunningCv] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
 
   const [camName, setCamName] = useState('CAM-04 • B2 West Pillar');
@@ -86,50 +82,13 @@ export const MallCamerasPage: React.FC = () => {
               Connect Your CCTV
             </h1>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={runningCv}
-              onClick={async () => {
-                setRunningCv(true);
-                try {
-                  const res = await parkViewApi.detectSlotsVision({
-                    location_id: 'quest-mall',
-                    zone_id: 'quest-b1',
-                    rows: 2,
-                    cols: 4,
-                    apply_to_zone: true,
-                  });
-                  setBoxes(res.boxes);
-                  setCvFrameB64(res.annotated_frame_b64);
-                  pushToast({
-                    title: 'OpenCV Bay Scan Complete',
-                    description: `${res.occupied_bays} occupied, ${res.available_bays} open — synced over WebSocket.`,
-                    tone: 'success',
-                  });
-                } catch (err) {
-                  pushToast({
-                    title: 'OpenCV scan failed',
-                    description: err instanceof Error ? err.message : 'Backend unavailable',
-                    tone: 'error',
-                  });
-                } finally {
-                  setRunningCv(false);
-                }
-              }}
-              className="inline-flex items-center gap-2 rounded-2xl border border-emerald-600 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 shadow-xs hover:bg-emerald-100 disabled:opacity-60"
-            >
-              <ScanEye className="h-4 w-4" />
-              {runningCv ? 'Running OpenCV...' : 'Run OpenCV Detection'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAdd((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-2xl bg-[#2563EB] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#1D4ED8]"
-            >
-              <Plus className="h-4 w-4" /> Add RTSP / IP Camera
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowAdd((v) => !v)}
+            className="inline-flex items-center gap-2 rounded-2xl bg-[#2563EB] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#1D4ED8]"
+          >
+            <Plus className="h-4 w-4" /> Add RTSP / IP Camera
+          </button>
         </header>
 
         {showAdd && (
@@ -227,23 +186,11 @@ export const MallCamerasPage: React.FC = () => {
           <div className="lg:col-span-8">
             <CameraOverlay
               cameraLabel={activeCam?.name ?? 'CAM-01'}
-              timestamp={
-                cvFrameB64
-                  ? 'OPENCV CANNY+ROI LIVE'
-                  : `DETECTION SIM • ${activeCam?.lastPing ?? 'LIVE'}`
-              }
-              boxes={cvFrameB64 ? [] : boxes}
+              timestamp={`DETECTION SIM • ${activeCam?.lastPing ?? 'LIVE'}`}
+              boxes={boxes}
               onBoxClick={toggleMappedBox}
-              footerText="Click 'Run OpenCV Detection' to analyze bays with OpenCV and broadcast updates via WebSocket."
-            >
-              {cvFrameB64 && (
-                <img
-                  src={cvFrameB64}
-                  alt="OpenCV Parking Bay Detection"
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-              )}
-            </CameraOverlay>
+              footerText="Click any green/red bay polygon on the feed to calibrate slot occupancy mapping."
+            />
           </div>
         </div>
       </div>
