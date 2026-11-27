@@ -54,7 +54,7 @@ export const DriverShell: React.FC<DriverShellProps> = ({
                 className={({ isActive }) =>
                   `flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                     isActive
-                      ? 'bg-[#0D9488]/10 text-[#0F766E]'
+                      ? 'bg-emerald-50 text-emerald-800'
                       : 'text-[#4B5262] hover:bg-[#F6F5F1] hover:text-[#111318]'
                   }`
                 }
@@ -70,10 +70,10 @@ export const DriverShell: React.FC<DriverShellProps> = ({
               <button
                 type="button"
                 onClick={() => navigate(`/driver/hold/${activeBooking.id}`)}
-                className="mt-6 w-full rounded-2xl border border-[#0D9488]/25 bg-[#0D9488]/8 p-3.5 text-left transition hover:bg-[#0D9488]/12"
+                className="mt-6 w-full rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-left transition hover:bg-emerald-100"
               >
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0D9488]">
-                  <span className="h-2 w-2 rounded-full bg-[#0D9488] animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
                   {activeBooking.phase === 'holding' ? 'Active Hold' : 'Parked Now'}
                 </span>
                 <p className="mt-1 font-display text-sm font-bold text-[#111318]">
@@ -127,7 +127,7 @@ export const DriverShell: React.FC<DriverShellProps> = ({
                 end={item.end}
                 className={({ isActive }) =>
                   `flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                    isActive ? 'text-[#0D9488]' : 'text-[#717889]'
+                    isActive ? 'text-emerald-700' : 'text-[#717889]'
                   }`
                 }
               >

@@ -24,8 +24,7 @@ const FILTERS: { id: LocationCategory | 'all'; label: string }[] = [
 
 /**
  * 3a. DRIVER HOME / DISCOVER
- * Design movement: Bento Grid layout + Glassmorphism floating search & map overlays.
- * Includes Kolkata mock vector map with interactive pins + live simulated availability.
+ * Map-led parking discovery with interactive location pins and live availability.
  */
 export const DriverDiscoverPage: React.FC = () => {
   const navigate = useNavigate();
@@ -70,12 +69,13 @@ export const DriverDiscoverPage: React.FC = () => {
         {/* Top Greeting & Active Hold Banner */}
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="font-mono-tabular text-xs font-semibold uppercase tracking-[0.16em] text-[#0D9488]">
-              Kolkata • Live Bay Grid
+            <p className="font-mono-tabular text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
+              PARKVIEW · KOLKATA
             </p>
             <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#111318] sm:text-3xl">
-              Where are you going?
+              Find a place to park
             </h1>
+            <p className="mt-1 text-sm text-[#4B5262]">Live availability, clear prices, and a bay ready when you arrive.</p>
           </div>
 
           {activeBooking &&
@@ -84,7 +84,7 @@ export const DriverDiscoverPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate(`/driver/hold/${activeBooking.id}`)}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#0D9488] px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-[#0F766E]"
+                className="inline-flex items-center gap-2 rounded-2xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-800"
               >
                 <span className="h-2 w-2 rounded-full bg-amber-300 animate-ping" />
                 <span>
@@ -97,10 +97,10 @@ export const DriverDiscoverPage: React.FC = () => {
             )}
         </header>
 
-        {/* Glassmorphism Search + Filter Chips */}
-        <div className="mt-5 space-y-3">
-          <div className="liquid-glass flex items-center gap-3 rounded-2xl px-4 py-3">
-            <Search className="h-5 w-5 shrink-0 text-[#0D9488]" />
+        {/* Search and filter */}
+        <div className="mt-6 space-y-3">
+          <div className="flex items-center gap-3 rounded-2xl border border-black/8 bg-white px-4 py-3.5 shadow-sm">
+            <Search className="h-5 w-5 shrink-0 text-emerald-700" />
             <input
               type="search"
               value={searchQuery}
@@ -130,7 +130,7 @@ export const DriverDiscoverPage: React.FC = () => {
                   onClick={() => setActiveCategory(f.id)}
                   className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
                     active
-                      ? 'bg-[#111318] text-white shadow-sm'
+                      ? 'bg-emerald-700 text-white shadow-sm'
                       : 'bg-white text-[#4B5262] border border-black/10 hover:bg-[#ECEAE3]'
                   }`}
                 >
@@ -141,10 +141,10 @@ export const DriverDiscoverPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Bento Grid: Interactive Mock Kolkata Map + Featured Summary */}
+        {/* Map-first parking discovery */}
         <section className="mt-6 grid gap-5 lg:grid-cols-12">
           {/* Mock Vector Map of Kolkata */}
-          <div className="relative h-[320px] overflow-hidden rounded-3xl border border-black/10 bg-[#DFE5E1] shadow-inner lg:col-span-7 lg:h-[380px]">
+          <div className="relative h-[390px] overflow-hidden rounded-[28px] border border-black/10 bg-[#E5EDE5] shadow-sm sm:h-[460px] lg:col-span-8 lg:h-[540px]">
             {/* Stylized Hooghly River + Arterial Roads SVG */}
             <svg
               viewBox="0 0 100 100"
@@ -155,7 +155,7 @@ export const DriverDiscoverPage: React.FC = () => {
               {/* Hooghly River on West */}
               <path
                 d="M0,0 L16,0 Q20,35 12,68 L18,100 L0,100 Z"
-                fill="#B8D4D8"
+                fill="#D2E4DF"
               />
               {/* Maidan Green */}
               <rect
@@ -164,13 +164,13 @@ export const DriverDiscoverPage: React.FC = () => {
                 width="14"
                 height="24"
                 rx="3"
-                fill="#C4DEC8"
+                fill="#BBD9C5"
               />
               {/* Arterial Roads: EM Bypass, Park St, Prince Anwar Shah */}
               <path
                 d="M72,5 L80,95 M16,38 L78,40 M25,75 L76,78 M42,10 L48,92"
                 stroke="#FFFFFF"
-                strokeWidth="1.4"
+                strokeWidth="1.6"
                 strokeLinecap="round"
                 fill="none"
                 opacity="0.85"
@@ -186,8 +186,8 @@ export const DriverDiscoverPage: React.FC = () => {
             </svg>
 
             {/* Floating Map Header */}
-            <div className="liquid-glass absolute left-3 top-3 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold text-[#111318]">
-              <Navigation className="h-3.5 w-3.5 text-[#0D9488]" />
+            <div className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-semibold text-[#111318] shadow-sm backdrop-blur">
+              <Navigation className="h-3.5 w-3.5 text-emerald-700" />
               <span>Central &amp; South Kolkata</span>
             </div>
 
@@ -199,7 +199,7 @@ export const DriverDiscoverPage: React.FC = () => {
                   ? 'bg-[#EA580C]'
                   : loc.category === 'govt'
                   ? 'bg-slate-900'
-                  : 'bg-[#0D9488]';
+                  : 'bg-emerald-700';
 
               return (
                 <button
@@ -228,7 +228,7 @@ export const DriverDiscoverPage: React.FC = () => {
 
             {/* Floating Glass Preview Card for Selected Pin */}
             {pinnedLocation && (
-              <div className="liquid-glass absolute inset-x-3 bottom-3 flex items-center justify-between gap-3 rounded-2xl p-3">
+              <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/95 p-3.5 shadow-lg backdrop-blur">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-display text-sm font-bold text-[#111318]">
@@ -250,7 +250,7 @@ export const DriverDiscoverPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate(`/driver/location/${pinnedLocation.id}`)}
-                  className="shrink-0 rounded-xl bg-[#111318] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#0D9488]"
+                  className="shrink-0 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-800"
                 >
                   View Bays
                 </button>
@@ -258,43 +258,42 @@ export const DriverDiscoverPage: React.FC = () => {
             )}
           </div>
 
-          {/* Right Bento Column: Quick Highlights */}
-          <div className="flex flex-col justify-between gap-4 lg:col-span-5">
-            <div className="rounded-3xl bg-[#111318] p-6 text-white shadow-lg">
+          {/* Quick booking summary */}
+          <div className="flex flex-col gap-4 lg:col-span-4">
+            <div className="rounded-[28px] border border-black/8 bg-white p-5 shadow-sm sm:p-6">
               <div className="flex items-center justify-between">
-                <StatusBadge variant="live" label="Live Telemetry Sim" />
-                <Sparkles className="h-4 w-4 text-amber-300" />
+                <StatusBadge variant="live" label="Live availability" />
+                <Sparkles className="h-4 w-4 text-emerald-600" />
               </div>
-              <h2 className="mt-4 font-display text-2xl font-bold leading-snug">
-                Tap a bay, lock it for 15 mins.
+              <h2 className="mt-5 font-display text-xl font-bold leading-snug text-[#111318]">
+                Your next spot is just a few taps away.
               </h2>
-              <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Prepay only the 1st hour minimum. Stay as long as you need—extra
-                minutes settle automatically when you exit.
+              <p className="mt-2 text-sm leading-relaxed text-[#4B5262]">
+                Choose a nearby location, pick an open bay, and hold it while you drive over.
               </p>
-              <div className="mt-5 grid grid-cols-3 gap-2 border-t border-white/10 pt-4 text-center">
+              <div className="mt-5 grid grid-cols-3 gap-2 rounded-2xl bg-[#F6F5F1] p-3 text-center">
                 <div>
-                  <span className="font-mono-tabular text-lg font-bold text-[#14B8A6]">
+                  <span className="font-mono-tabular text-lg font-bold text-emerald-700">
                     {locations.reduce((acc, l) => acc + l.availableSpots, 0)}
                   </span>
-                  <span className="block text-[11px] text-slate-400">Open Bays</span>
+                  <span className="block text-[11px] text-[#717889]">Open bays</span>
                 </div>
                 <div>
-                  <span className="font-mono-tabular text-lg font-bold text-amber-300">
+                  <span className="font-mono-tabular text-lg font-bold text-[#111318]">
                     15:00
                   </span>
-                  <span className="block text-[11px] text-slate-400">Hold Window</span>
+                  <span className="block text-[11px] text-[#717889]">Hold time</span>
                 </div>
                 <div>
-                  <span className="font-mono-tabular text-lg font-bold text-white">
+                  <span className="font-mono-tabular text-lg font-bold text-[#111318]">
                     ₹30+
                   </span>
-                  <span className="block text-[11px] text-slate-400">Min / Hr</span>
+                  <span className="block text-[11px] text-[#717889]">From / hr</span>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-3xl border border-black/8 bg-white p-5">
+            <div className="rounded-[28px] border border-emerald-900/10 bg-emerald-50/70 p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-[#717889]">
                 Tonight in Kolkata
               </p>
@@ -307,7 +306,7 @@ export const DriverDiscoverPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/driver/location/navratri-milan-mela')}
-                className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#EA580C] hover:underline"
+                className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-emerald-800 hover:underline"
               >
                 Reserve Event Spot <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -341,7 +340,7 @@ export const DriverDiscoverPage: React.FC = () => {
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.04 }}
-                  className="group flex flex-col justify-between rounded-3xl border border-black/8 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md"
+                  className="group flex flex-col justify-between rounded-[24px] border border-black/8 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -386,13 +385,13 @@ export const DriverDiscoverPage: React.FC = () => {
 
                   <div className="mt-4 flex items-center justify-between border-t border-black/6 pt-3.5">
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-[#4B5262]">
-                      <Footprints className="h-3.5 w-3.5 text-[#0D9488]" />
+                      <Footprints className="h-3.5 w-3.5 text-emerald-700" />
                       {loc.walkMinutes} min walk
                     </span>
                     <button
                       type="button"
                       onClick={() => navigate(`/driver/location/${loc.id}`)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#0F766E]"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-800"
                     >
                       Pick Slot <ArrowRight className="h-3.5 w-3.5" />
                     </button>

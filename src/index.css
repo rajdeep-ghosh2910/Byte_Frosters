@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Syne", system-ui, sans-serif;
-  --font-serif: "Instrument Serif", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Inter", system-ui, sans-serif;
+  --font-serif: "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-ground: #F6F5F1;
@@ -14,8 +14,8 @@
   --color-ink-muted: #717889;
   --color-asphalt: #0B0E14;
 
-  --color-driver: #0D9488;
-  --color-driver-deep: #0F766E;
+  --color-driver: #059669;
+  --color-driver-deep: #047857;
   --color-organizer: #EA580C;
   --color-mall: #2563EB;
   --color-govt: #1E293B;
@@ -108,13 +108,13 @@
 }
 
 .slot-tactile-selected {
-  background: linear-gradient(180deg, #14B8A6 0%, #0D9488 100%);
-  border: 1.5px solid #0F766E;
+  background: linear-gradient(180deg, #10B981 0%, #059669 100%);
+  border: 1.5px solid #047857;
   color: #FFFFFF;
   box-shadow:
-    0 8px 18px rgba(13, 148, 136, 0.38),
+    0 8px 18px rgba(5, 150, 105, 0.32),
     inset 0 2px 2px rgba(255, 255, 255, 0.35),
-    inset 0 -3px 6px rgba(15, 118, 110, 0.5);
+    inset 0 -3px 6px rgba(4, 120, 87, 0.5);
 }
 
 .slot-tactile-held {

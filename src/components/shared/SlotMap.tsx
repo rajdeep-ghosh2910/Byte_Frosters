@@ -136,8 +136,8 @@ export const SlotMap: React.FC<SlotMapProps> = ({
             Blocked
           </span>
           {mode === 'driver' && (
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F766E]">
-              <span className="h-3 w-3 rounded-[4px] bg-[#0D9488]" />
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+              <span className="h-3 w-3 rounded-[4px] bg-emerald-700" />
               Your Selection
             </span>
           )}
@@ -148,9 +148,9 @@ export const SlotMap: React.FC<SlotMapProps> = ({
       </div>
 
       {/* Scrollable / Pannable Tactile Parking Lot Surface */}
-      <div className="neu-lot-surface relative overflow-auto rounded-3xl p-4 sm:p-6">
+      <div className="relative overflow-auto rounded-[28px] border border-black/8 bg-[#ECEDE7] p-4 shadow-inner sm:p-7">
         <div
-          className="mx-auto min-w-[520px] origin-top-left transition-transform duration-200"
+          className="mx-auto min-w-[600px] origin-top-left transition-transform duration-200"
           style={{ transform: `scale(${zoom})` }}
         >
           {/* Entry Marker */}
@@ -204,7 +204,7 @@ export const SlotMap: React.FC<SlotMapProps> = ({
                           isSelected ? 'Selected by you' : slot.status
                         }${slot.size !== 'standard' ? `, ${slot.size}` : ''}`}
                         aria-pressed={isSelected}
-                        className={`group relative flex h-20 flex-col items-center justify-between rounded-2xl p-2 text-center transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] ${tactileClass} ${
+                        className={`group relative flex h-24 flex-col items-center justify-between rounded-2xl p-2.5 text-center transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${tactileClass} ${
                           isSelectable || isSelected
                             ? 'cursor-pointer'
                             : 'cursor-not-allowed opacity-90'
@@ -254,7 +254,7 @@ export const SlotMap: React.FC<SlotMapProps> = ({
                         <span
                           className={`text-[10px] font-semibold uppercase tracking-wider ${
                             isSelected
-                              ? 'text-teal-50'
+                              ? 'text-emerald-50'
                               : slot.status === 'held'
                               ? 'text-amber-900'
                               : slot.status === 'taken'

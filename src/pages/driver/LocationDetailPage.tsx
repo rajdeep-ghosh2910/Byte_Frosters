@@ -32,7 +32,7 @@ export const LocationDetailPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/driver')}
-            className="mt-4 rounded-xl bg-[#0D9488] px-4 py-2 text-sm font-bold text-white"
+            className="mt-4 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
           >
             Back to Discover
           </button>
@@ -73,7 +73,7 @@ export const LocationDetailPage: React.FC = () => {
           </h1>
           <p className="mt-1 text-sm text-white/80">{location.subtitle}</p>
           <p className="mt-3 flex items-center gap-1.5 text-xs text-white/75">
-            <MapPin className="h-4 w-4 shrink-0 text-teal-300" />
+            <MapPin className="h-4 w-4 shrink-0 text-emerald-300" />
             {location.address}
           </p>
         </div>
@@ -88,7 +88,7 @@ export const LocationDetailPage: React.FC = () => {
               ₹{location.pricePerHour}
               <span className="text-sm font-medium text-[#717889]">/hr</span>
             </p>
-            <p className="mt-1 text-xs text-[#0F766E]">
+            <p className="mt-1 text-xs text-emerald-800">
               1 hr minimum • No max stay
             </p>
           </div>
@@ -114,7 +114,7 @@ export const LocationDetailPage: React.FC = () => {
               Walk to Destination
             </span>
             <p className="mt-1 flex items-center gap-2 font-mono-tabular text-3xl font-bold text-[#111318]">
-              <Footprints className="h-6 w-6 text-[#0D9488]" />
+              <Footprints className="h-6 w-6 text-emerald-700" />
               {location.walkMinutes} min
             </p>
             <p className="mt-1 truncate text-xs text-[#4B5262]">
@@ -127,7 +127,7 @@ export const LocationDetailPage: React.FC = () => {
         <div className="mt-5 rounded-3xl border border-black/8 bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/8 pb-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#111318]">
-              <Clock className="h-4 w-4 text-[#0D9488]" />
+              <Clock className="h-4 w-4 text-emerald-700" />
               <span>Open: {location.openHours}</span>
             </div>
             {location.eventDate && (
@@ -143,7 +143,7 @@ export const LocationDetailPage: React.FC = () => {
                 key={feat}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#F6F5F1] px-3 py-1.5 text-xs font-semibold text-[#4B5262]"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-[#0D9488]" />
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
                 {feat}
               </span>
             ))}
@@ -156,7 +156,7 @@ export const LocationDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/driver/location/${location.id}/slots`)}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#0D9488] px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-[#0F766E]"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800"
             >
               Select Parking Slot <ArrowRight className="h-4 w-4" />
             </button>

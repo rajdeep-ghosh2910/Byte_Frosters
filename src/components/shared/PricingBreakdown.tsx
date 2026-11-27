@@ -26,7 +26,7 @@ export const PricingBreakdown: React.FC<PricingBreakdownProps> = ({
             Billing Summary
           </p>
           <h3 className="mt-1 font-display text-lg font-bold text-[#111318]">
-            Slot <span className="font-mono-tabular text-[#0D9488]">{slotId}</span>
+            Slot <span className="font-mono-tabular text-emerald-700">{slotId}</span>
           </h3>
           <p className="text-sm text-[#4B5262]">{locationName}</p>
         </div>
@@ -53,16 +53,16 @@ export const PricingBreakdown: React.FC<PricingBreakdownProps> = ({
         </div>
         <div className="flex items-center justify-between border-t border-dashed border-black/10 pt-2.5">
           <span className="font-semibold text-[#111318]">Due now to hold bay</span>
-          <span className="font-mono-tabular text-lg font-bold text-[#0D9488]">
+          <span className="font-mono-tabular text-lg font-bold text-emerald-700">
             ₹{ratePerHour}.00
           </span>
         </div>
       </div>
 
       {!compact && (
-        <div className="mt-4 rounded-2xl bg-[#0D9488]/8 border border-[#0D9488]/20 p-3.5 text-xs leading-relaxed text-[#0F766E]">
+        <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-relaxed text-emerald-800">
           <div className="flex items-start gap-2.5">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0D9488]" />
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
             <p>
               <strong>Minimum 1 hour is charged now.</strong> If you stay longer,
               the extra time is billed automatically when you leave.{' '}
@@ -71,10 +71,10 @@ export const PricingBreakdown: React.FC<PricingBreakdownProps> = ({
           </div>
           <div className="mt-2 flex items-center gap-4 text-[11px] font-medium text-[#4B5262]">
             <span className="inline-flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5 text-[#0D9488]" /> 15-min arrival hold
+              <Clock className="h-3.5 w-3.5 text-emerald-700" /> 15-min arrival hold
             </span>
             <span className="inline-flex items-center gap-1">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#0D9488]" /> Bay locked for you
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" /> Bay locked for you
             </span>
           </div>
         </div>

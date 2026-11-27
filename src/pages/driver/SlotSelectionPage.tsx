@@ -51,7 +51,7 @@ export const SlotSelectionPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/driver')}
-            className="mt-4 rounded-xl bg-[#0D9488] px-4 py-2 text-sm font-bold text-white"
+            className="mt-4 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
           >
             Back to Discover
           </button>
@@ -92,7 +92,7 @@ export const SlotSelectionPage: React.FC = () => {
             <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#717889]">
               Rate
             </span>
-            <span className="font-mono-tabular text-base font-bold text-[#0D9488]">
+            <span className="font-mono-tabular text-base font-bold text-emerald-700">
               ₹{location.pricePerHour}/hr
             </span>
           </div>
@@ -134,7 +134,7 @@ export const SlotSelectionPage: React.FC = () => {
                     Slot {selectedSlot.id}
                   </span>
                   <span className="text-slate-300">•</span>
-                  <span className="font-mono-tabular text-sm font-bold text-[#0D9488]">
+                  <span className="font-mono-tabular text-sm font-bold text-emerald-700">
                     ₹{location.pricePerHour}/hr
                   </span>
                 </div>
@@ -146,7 +146,7 @@ export const SlotSelectionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleContinue}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#0D9488] px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-[#0F766E]"
+                className="inline-flex items-center gap-2 rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-800"
               >
                 Continue <ArrowRight className="h-4 w-4" />
               </button>
@@ -155,7 +155,7 @@ export const SlotSelectionPage: React.FC = () => {
         ) : (
           <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/8 bg-white/90 px-4 py-3 text-center backdrop-blur-md">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4B5262]">
-              <Sparkles className="h-3.5 w-3.5 text-[#0D9488]" />
+              <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
               Tap any available green bay above to lock it for 15 minutes
             </p>
           </div>

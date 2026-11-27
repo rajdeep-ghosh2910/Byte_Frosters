@@ -43,8 +43,8 @@ const VARIANT_STYLES: Record<BadgeVariant, { bg: string; dot?: string; defaultLa
     defaultLabel: 'Visible to: Drivers',
   },
   live: {
-    bg: 'bg-teal-50 text-teal-800 border-teal-200',
-    dot: 'bg-teal-500 animate-pulse',
+    bg: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    dot: 'bg-emerald-500 animate-pulse',
     defaultLabel: 'Live',
   },
   event: {

@@ -52,7 +52,7 @@ export const BookingPaymentPage: React.FC = () => {
                   : '/driver'
               )
             }
-            className="mt-5 rounded-2xl bg-[#0D9488] px-5 py-3 text-sm font-bold text-white"
+            className="mt-5 rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white"
           >
             Choose a Slot
           </button>
@@ -155,7 +155,7 @@ export const BookingPaymentPage: React.FC = () => {
                   onClick={() => setMethod('upi')}
                   className={`flex items-center justify-center gap-2 rounded-2xl border py-3 text-xs font-bold transition ${
                     method === 'upi'
-                      ? 'border-[#0D9488] bg-[#0D9488]/8 text-[#0F766E]'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
                       : 'border-black/10 bg-white text-[#4B5262]'
                   }`}
                 >
@@ -166,7 +166,7 @@ export const BookingPaymentPage: React.FC = () => {
                   onClick={() => setMethod('card')}
                   className={`flex items-center justify-center gap-2 rounded-2xl border py-3 text-xs font-bold transition ${
                     method === 'card'
-                      ? 'border-[#0D9488] bg-[#0D9488]/8 text-[#0F766E]'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
                       : 'border-black/10 bg-white text-[#4B5262]'
                   }`}
                 >
@@ -183,7 +183,7 @@ export const BookingPaymentPage: React.FC = () => {
                     type="text"
                     value={upiId}
                     onChange={(e) => setUpiId(e.target.value)}
-                    className="font-mono-tabular w-full rounded-xl border border-black/15 bg-[#F6F5F1] px-3.5 py-2.5 text-sm text-[#111318] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                    className="font-mono-tabular w-full rounded-xl border border-black/15 bg-[#F6F5F1] px-3.5 py-2.5 text-sm text-[#111318] focus:border-emerald-600 focus:bg-white focus:outline-none"
                   />
                   <div className="flex flex-wrap gap-2">
                     {['GPay', 'PhonePe', 'Paytm', 'BHIM'].map((app) => (
@@ -214,7 +214,7 @@ export const BookingPaymentPage: React.FC = () => {
             <button
               type="submit"
               disabled={processing}
-              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-[#0F766E] disabled:opacity-60"
+              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800 disabled:opacity-60"
             >
               <Lock className="h-4 w-4" />
               {processing
