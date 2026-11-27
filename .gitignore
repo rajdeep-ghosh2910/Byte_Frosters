@@ -43,5 +43,6 @@ next-env.d.ts
 
 # python backend
 backend/.venv/
+backend/parkview.db*
 **/__pycache__/
 .pytest_cache/

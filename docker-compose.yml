@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: parkview-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-parkview}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-parkview}
+      POSTGRES_DB: ${POSTGRES_DB:-parkview}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-parkview} -d ${POSTGRES_DB:-parkview}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: parkview-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parkview-api
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-parkview}:${POSTGRES_PASSWORD:-parkview}@postgres:5432/${POSTGRES_DB:-parkview}
+      REDIS_URL: redis://redis:6379/0
+      PARKVIEW_JWT_SECRET: ${PARKVIEW_JWT_SECRET:-parkview-devnexus-secret-key-2026}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:

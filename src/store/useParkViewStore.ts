@@ -35,14 +35,24 @@ interface ParkViewState {
   role: UserRole | null;
   userId: string | null;
   userName: string;
+  userIdentifier: string;
+  faceEnrolled: boolean;
   backendConnected: boolean;
   wsConnected: boolean;
-  setSession: (role: UserRole, userName: string, userId?: string | null) => void;
+  setSession: (
+    role: UserRole,
+    userName: string,
+    userId?: string | null,
+    identifier?: string,
+    faceEnrolled?: boolean
+  ) => void;
+  setFaceEnrolled: (enrolled: boolean) => void;
   logout: () => void;
 
-  // Realtime sync
+  // Realtime sync & DB/Redis hydration
   initRealtimeSync: () => void;
   refreshLocationsFromBackend: () => Promise<void>;
+  hydrateRoleData: (role: UserRole | null) => Promise<void>;
 
   // Driver Discover state
   locations: ParkingLocation[];
@@ -160,13 +170,29 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   role: null,
   userId: null,
   userName: 'Aarav Sen',
+  userIdentifier: '+91 98300 41290',
+  faceEnrolled: false,
   backendConnected: false,
   wsConnected: false,
 
-  setSession: (role, userName, userId = null) => {
-    set({ role, userName, userId });
-    void get().refreshLocationsFromBackend();
+  setSession: (
+    role,
+    userName,
+    userId = null,
+    identifier = '+91 98300 41290',
+    faceEnrolled = false
+  ) => {
+    set({
+      role,
+      userName,
+      userId,
+      userIdentifier: identifier,
+      faceEnrolled,
+    });
+    void get().hydrateRoleData(role);
   },
+
+  setFaceEnrolled: (faceEnrolled) => set({ faceEnrolled }),
 
   logout: () => {
     void get().releaseCheckoutLock();
@@ -174,18 +200,38 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     set({
       role: null,
       userId: null,
+      faceEnrolled: false,
       selectedSlotId: null,
       activeCheckoutLock: null,
       activeBooking: null,
+      bookingHistory: [],
     });
   },
 
   refreshLocationsFromBackend: async () => {
     try {
       const role = get().role;
-      const res = await parkViewApi.fetchLocations(role);
+      const [locRes, availRes] = await Promise.all([
+        parkViewApi.fetchLocations(role),
+        parkViewApi.fetchAvailability(role).catch(() => null),
+      ]);
+      const availMap = new Map(
+        (availRes?.availability ?? []).map((a) => [a.locationId, a])
+      );
+      const hydrated = locRes.locations.map((loc) => {
+        const base = recomputeAvailability(loc);
+        const live = availMap.get(loc.id);
+        return live
+          ? {
+              ...base,
+              availableSpots: live.availableSpots,
+              pricePerHour: live.pricePerHour || base.pricePerHour,
+              peakMultiplier: live.peakMultiplier ?? base.peakMultiplier,
+            }
+          : base;
+      });
       set({
-        locations: res.locations.map(recomputeAvailability),
+        locations: hydrated,
         backendConnected: true,
       });
     } catch {
@@ -193,11 +239,64 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     }
   },
 
+  hydrateRoleData: async (role) => {
+    await get().refreshLocationsFromBackend();
+    try {
+      if (role === 'organizer') {
+        const evRes = await parkViewApi.fetchOrganizerEvents();
+        set({ organizerEvents: evRes.events });
+      } else if (role === 'mall') {
+        const camRes = await parkViewApi.fetchMallCameras();
+        set({ mallCameras: camRes.cameras });
+      } else if (role === 'government') {
+        const govtRes = await parkViewApi.fetchGovtCameras();
+        set({ trafficCams: govtRes.cameras });
+      }
+
+      if (getAuthToken()) {
+        const [activeRes, histRes, walletRes] = await Promise.all([
+          parkViewApi.fetchActiveBooking().catch(() => null),
+          parkViewApi.fetchBookingHistory().catch(() => null),
+          parkViewApi.fetchWallet().catch(() => null),
+        ]);
+        set((s) => ({
+          activeBooking: activeRes ? activeRes.booking : s.activeBooking,
+          bookingHistory: histRes ? histRes.history : s.bookingHistory,
+          walletBalance: walletRes ? walletRes.balance : s.walletBalance,
+          walletTxns: walletRes && walletRes.transactions.length > 0
+            ? walletRes.transactions
+            : s.walletTxns,
+        }));
+      }
+    } catch {
+      // Keep local fallback if endpoint is unavailable
+    }
+  },
+
   initRealtimeSync: () => {
     if (wsInitialized) return;
     wsInitialized = true;
 
-    void get().refreshLocationsFromBackend();
+    if (getAuthToken()) {
+      void parkViewApi
+        .getMe()
+        .then(({ user }) => {
+          set({
+            role: user.role,
+            userId: user.id,
+            userName: user.full_name,
+            userIdentifier: user.identifier,
+            faceEnrolled: user.face_enrolled,
+          });
+          return get().hydrateRoleData(user.role);
+        })
+        .catch(() => {
+          setAuthToken(null);
+          return get().refreshLocationsFromBackend();
+        });
+    } else {
+      void get().refreshLocationsFromBackend();
+    }
 
     parkViewWs.subscribe((evt: SlotWsEvent) => {
       set({ wsConnected: true, backendConnected: true });
@@ -563,6 +662,15 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
           activeBooking: res.booking,
           bookingHistory: [res.booking, ...bookingHistory],
         });
+        void parkViewApi
+          .fetchWallet()
+          .then((w) =>
+            set({
+              walletBalance: w.balance,
+              walletTxns: w.transactions.length > 0 ? w.transactions : get().walletTxns,
+            })
+          )
+          .catch(() => {});
         pushToast({
           title: 'Exit complete — Spot released',
           description: `Thank you for parking at ${res.booking.locationName}.`,
@@ -646,22 +754,32 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   topUpWallet: (amount) => {
     const { pushToast } = get();
     if (getAuthToken()) {
-      void parkViewApi.topUpWallet(amount).catch(() => {});
+      void parkViewApi
+        .topUpWallet(amount)
+        .then(() => parkViewApi.fetchWallet())
+        .then((w) =>
+          set({
+            walletBalance: w.balance,
+            walletTxns: w.transactions,
+          })
+        )
+        .catch(() => {});
+    } else {
+      set((s) => ({
+        walletBalance: s.walletBalance + amount,
+        walletTxns: [
+          {
+            id: `txn-${Date.now()}`,
+            title: 'UPI Wallet Top-up',
+            subtitle: 'Instant Simulated Credit',
+            amount,
+            type: 'credit',
+            timestamp: 'Just now',
+          },
+          ...s.walletTxns,
+        ],
+      }));
     }
-    set((s) => ({
-      walletBalance: s.walletBalance + amount,
-      walletTxns: [
-        {
-          id: `txn-${Date.now()}`,
-          title: 'UPI Wallet Top-up',
-          subtitle: 'Instant Simulated Credit',
-          amount,
-          type: 'credit',
-          timestamp: 'Just now',
-        },
-        ...s.walletTxns,
-      ],
-    }));
     pushToast({
       title: `Added ₹${amount} to Wallet`,
       tone: 'success',

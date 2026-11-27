@@ -249,7 +249,13 @@ export const LoginPage: React.FC = () => {
         full_name: fullName.trim() || undefined,
       });
       setAuthToken(res.access_token);
-      setSession(res.user.role, res.user.full_name, res.user.id);
+      setSession(
+        res.user.role,
+        res.user.full_name,
+        res.user.id,
+        res.user.identifier,
+        res.user.face_enrolled
+      );
       pushToast({
         title: `OpenCV Face Auth Passed (${activeConfig.title})`,
         description: `Welcome, ${res.user.full_name}. Similarity: ${
@@ -329,7 +335,13 @@ export const LoginPage: React.FC = () => {
             });
 
       setAuthToken(res.access_token);
-      setSession(res.user.role, res.user.full_name, res.user.id);
+      setSession(
+        res.user.role,
+        res.user.full_name,
+        res.user.id,
+        res.user.identifier,
+        res.user.face_enrolled
+      );
       pushToast({
         title: `Signed in as ${activeConfig.title}`,
         description: res.cv_verification?.face_detected

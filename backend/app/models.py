@@ -63,7 +63,7 @@ class AcquireLockRequest(BaseModel):
     location_id: str
     zone_id: str
     slot_id: str
-    ttl_seconds: int = Field(default=120, ge=15, le=900)
+    ttl_seconds: int = Field(default=120, ge=1, le=900)
 
 
 class SlotLockResponse(BaseModel):

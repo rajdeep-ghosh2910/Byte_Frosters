@@ -2,21 +2,28 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import time
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .auth import (
-    auth_store,
+    authenticate_user,
+    enroll_user_face,
     get_current_user,
     get_optional_user,
     issue_token,
+    register_user,
     to_user_profile,
+    verify_face_login,
 )
+from .config import DATABASE_URL, TOKEN_TTL_SECONDS
 from .cv_auth import analyze_face_image, generate_demo_face_image
 from .cv_vision import analyze_parking_frame
+from .db import async_session_factory, get_db_session, init_db_and_seed
 from .models import (
     AcquireLockRequest,
     AddMallCameraRequest,
@@ -35,26 +42,34 @@ from .models import (
     VisionAnalyzeRequest,
     WalletTopUpRequest,
 )
-from .seed_data import recompute_availability
-from .state import state_manager
+from .redis_layer import redis_layer
+from .services.booking_service import BookingService
+from .services.role_service import RoleService
 from .ws import SlotWebSocketManager
 
 ws_manager = SlotWebSocketManager()
 
 
+async def _broadcast_event(event_type: str, data: Dict[str, Any]) -> None:
+    """Broadcast to local WebSocket clients and publish to Redis Pub/Sub."""
+    await redis_layer.publish_event(event_type, data)
+    await ws_manager.broadcast(event_type, data)
+
+
 async def _lock_expiry_reaper() -> None:
-    """Background loop that expires temporary slot locks & 15-min holds and broadcasts over WebSocket."""
+    """Background task expiring temporary locks & arrival holds in PostgreSQL + Redis."""
     while True:
         try:
-            expired = await state_manager.reap_expired_locks()
-            for lk in expired:
-                await ws_manager.broadcast(
+            async with async_session_factory() as session:
+                expired = await BookingService.reap_expired_locks(session)
+            for item in expired:
+                await _broadcast_event(
                     "lock_expired",
                     {
-                        "lock": lk,
-                        "locationId": lk["locationId"],
-                        "zoneId": lk["zoneId"],
-                        "slotId": lk["slotId"],
+                        "lock": item,
+                        "locationId": item["locationId"],
+                        "zoneId": item["zoneId"],
+                        "slotId": item["slotId"],
                         "status": "available",
                     },
                 )
@@ -65,6 +80,11 @@ async def _lock_expiry_reaper() -> None:
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
+    await init_db_and_seed()
+    await redis_layer.connect()
+    async with async_session_factory() as session:
+        await RoleService.sync_all_locations_to_redis(session)
+
     reaper_task = asyncio.create_task(_lock_expiry_reaper())
     try:
         yield
@@ -72,12 +92,16 @@ async def lifespan(_: FastAPI):
         reaper_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await reaper_task
+        await redis_layer.close()
 
 
 app = FastAPI(
     title="ParkView API",
-    version="1.0.0",
-    description="FastAPI REST + WebSocket + OpenCV Auth & Vision backend for ParkView",
+    version="2.0.0",
+    description=(
+        "ParkView Backend: FastAPI REST + WebSocket + OpenCV Auth/Vision + "
+        "PostgreSQL Persistent Storage + Redis Live Availability & Slot Locks"
+    ),
     lifespan=lifespan,
 )
 
@@ -92,10 +116,14 @@ app.add_middleware(
 
 @app.get("/api/v1/health")
 async def health() -> Dict[str, Any]:
+    active_locks = await redis_layer.list_active_locks()
+    db_kind = "postgresql" if DATABASE_URL.startswith("postgresql") else "sqlite"
     return {
         "status": "ok",
         "service": "parkview-fastapi",
-        "active_locks": len(state_manager.get_active_locks_list()),
+        "db_backend": db_kind,
+        "redis_backend": redis_layer.backend_kind,
+        "active_locks": len(active_locks),
         "ws_clients": ws_manager.active_count,
     }
 
@@ -106,8 +134,11 @@ async def health() -> Dict[str, Any]:
 
 
 @app.post("/api/v1/auth/login", response_model=AuthResponse)
-async def login(payload: LoginRequest) -> AuthResponse:
-    user, cv_result = auth_store.authenticate(
+async def login(
+    payload: LoginRequest, session: AsyncSession = Depends(get_db_session)
+) -> AuthResponse:
+    user, cv_result = await authenticate_user(
+        session,
         role=payload.role,
         identifier=payload.identifier,
         secret=payload.secret,
@@ -115,28 +146,29 @@ async def login(payload: LoginRequest) -> AuthResponse:
         full_name=payload.full_name,
         face_image_b64=payload.face_image_b64,
     )
-    token = issue_token(user)
     return AuthResponse(
-        access_token=token,
-        expires_in=60 * 60 * 12,
+        access_token=issue_token(user),
+        expires_in=TOKEN_TTL_SECONDS,
         user=to_user_profile(user),
         cv_verification=cv_result,
     )
 
 
 @app.post("/api/v1/auth/register", response_model=AuthResponse)
-async def register(payload: RegisterRequest) -> AuthResponse:
-    user, cv_result = auth_store.register(
+async def register(
+    payload: RegisterRequest, session: AsyncSession = Depends(get_db_session)
+) -> AuthResponse:
+    user, cv_result = await register_user(
+        session,
         role=payload.role,
         identifier=payload.identifier,
         secret=payload.secret,
         full_name=payload.full_name,
         face_image_b64=payload.face_image_b64,
     )
-    token = issue_token(user)
     return AuthResponse(
-        access_token=token,
-        expires_in=60 * 60 * 12,
+        access_token=issue_token(user),
+        expires_in=TOKEN_TTL_SECONDS,
         user=to_user_profile(user),
         cv_verification=cv_result,
     )
@@ -157,7 +189,6 @@ async def auth_me(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str,
 
 @app.post("/api/v1/auth/face-check")
 async def face_check(payload: FaceCheckRequest) -> Dict[str, Any]:
-    """Run OpenCV Haar-cascade face + eye + sharpness check on a webcam frame without logging in."""
     res = analyze_face_image(payload.face_image_b64)
     res.pop("descriptor", None)
     return res
@@ -165,22 +196,23 @@ async def face_check(payload: FaceCheckRequest) -> Dict[str, Any]:
 
 @app.get("/api/v1/auth/demo-face")
 async def get_demo_face(seed: str = Query(default="parkview-driver")) -> Dict[str, str]:
-    """Generate a synthetic frontal face image for testing OpenCV auth without a webcam."""
     return {"face_image_b64": generate_demo_face_image(seed)}
 
 
 @app.post("/api/v1/auth/face-verify", response_model=AuthResponse)
-async def face_verify_login(payload: FaceAuthRequest) -> AuthResponse:
-    user, cv_result = auth_store.verify_face_login(
+async def face_verify_login(
+    payload: FaceAuthRequest, session: AsyncSession = Depends(get_db_session)
+) -> AuthResponse:
+    user, cv_result = await verify_face_login(
+        session,
         role=payload.role,
         identifier=payload.identifier,
         face_image_b64=payload.face_image_b64,
         full_name=payload.full_name,
     )
-    token = issue_token(user)
     return AuthResponse(
-        access_token=token,
-        expires_in=60 * 60 * 12,
+        access_token=issue_token(user),
+        expires_in=TOKEN_TTL_SECONDS,
         user=to_user_profile(user),
         cv_verification=cv_result,
     )
@@ -188,55 +220,92 @@ async def face_verify_login(payload: FaceAuthRequest) -> AuthResponse:
 
 @app.post("/api/v1/auth/face-enroll")
 async def face_enroll(
-    payload: FaceCheckRequest, user: Dict[str, Any] = Depends(get_current_user)
+    payload: FaceCheckRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    cv_result = auth_store.enroll_face(user["id"], payload.face_image_b64)
-    return {"ok": True, "cv_verification": cv_result, "user": to_user_profile(user).model_dump()}
+    updated_user, cv_result = await enroll_user_face(
+        session, user["id"], payload.face_image_b64
+    )
+    return {
+        "ok": True,
+        "cv_verification": cv_result,
+        "user": to_user_profile(updated_user).model_dump(),
+    }
 
 
 # ---------------------------------------------------------------------------
-# LOCATIONS, TEMPORARY SLOT LOCKS & BOOKINGS
+# LIVE PARKING AVAILABILITY (REDIS) & LOCATIONS (POSTGRESQL)
 # ---------------------------------------------------------------------------
+
+
+@app.get("/api/v1/availability")
+async def live_availability(
+    location_id: Optional[str] = Query(default=None),
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+    role: Optional[str] = Query(default=None),
+) -> Dict[str, Any]:
+    effective_role = user["role"] if user else role
+    items = await redis_layer.get_live_availability(location_id)
+    if effective_role in ("organizer", "mall"):
+        items = [x for x in items if x.get("visibleTo") != "drivers_only"]
+    return {
+        "source": redis_layer.backend_kind,
+        "availability": items,
+    }
 
 
 @app.get("/api/v1/locations")
 async def list_locations(
     user: Optional[Dict[str, Any]] = Depends(get_optional_user),
     role: Optional[str] = Query(default=None),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
     effective_role = user["role"] if user else role
-    return {
-        "locations": state_manager.get_locations_for_role(effective_role),
-        "activeLocks": state_manager.get_active_locks_list(),
-    }
+    locations = await RoleService.list_locations_for_role(session, effective_role)
+    active_locks = await redis_layer.list_active_locks()
+    return {"locations": locations, "activeLocks": active_locks}
 
 
 @app.get("/api/v1/locations/{location_id}")
-async def get_location(location_id: str) -> Dict[str, Any]:
-    loc = next((l for l in state_manager.locations if l["id"] == location_id), None)
-    if not loc:
-        raise HTTPException(status_code=404, detail="Location not found")
+async def get_location(
+    location_id: str,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+    role: Optional[str] = Query(default=None),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    effective_role = user["role"] if user else role
+    loc = await RoleService.get_location(session, location_id, role=effective_role)
     return {"location": loc}
+
+
+# ---------------------------------------------------------------------------
+# BOOKING SERVICE: TEMPORARY SLOT LOCKS, SLOT VALIDATION & EXPIRY
+# ---------------------------------------------------------------------------
 
 
 @app.get("/api/v1/locks")
 async def list_locks() -> Dict[str, Any]:
-    return {"locks": state_manager.get_active_locks_list()}
+    return {"locks": await redis_layer.list_active_locks()}
 
 
 @app.post("/api/v1/locks")
 async def acquire_lock(
-    payload: AcquireLockRequest, user: Dict[str, Any] = Depends(get_current_user)
+    payload: AcquireLockRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    lock_rec = await state_manager.acquire_temporary_lock(
+    lock_rec = await BookingService.acquire_temporary_lock(
+        session,
         location_id=payload.location_id,
         zone_id=payload.zone_id,
         slot_id=payload.slot_id,
         holder_id=user["id"],
+        user_role=user["role"],
         ttl_seconds=payload.ttl_seconds,
         lock_type="checkout",
     )
-    await ws_manager.broadcast(
+    await _broadcast_event(
         "slot_locked",
         {
             "lock": lock_rec,
@@ -252,12 +321,16 @@ async def acquire_lock(
 
 @app.delete("/api/v1/locks/{lock_id}")
 async def release_lock(
-    lock_id: str, user: Dict[str, Any] = Depends(get_current_user)
+    lock_id: str,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    released = await state_manager.release_temporary_lock(lock_id, user["id"])
+    released = await BookingService.release_temporary_lock(
+        session, lock_id=lock_id, holder_id=user["id"]
+    )
     if not released:
         return {"ok": True, "released": False}
-    await ws_manager.broadcast(
+    await _broadcast_event(
         "slot_unlocked",
         {
             "lock": released,
@@ -272,10 +345,14 @@ async def release_lock(
 
 @app.post("/api/v1/bookings")
 async def create_booking(
-    payload: CreateBookingRequest, user: Dict[str, Any] = Depends(get_current_user)
+    payload: CreateBookingRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    booking, lock_rec = await state_manager.create_and_confirm_booking(
+    booking, lock_rec = await BookingService.create_and_confirm_booking(
+        session,
         holder_id=user["id"],
+        user_role=user["role"],
         location_id=payload.location_id,
         zone_id=payload.zone_id,
         slot_id=payload.slot_id,
@@ -283,7 +360,7 @@ async def create_booking(
         hold_speed_multiplier=payload.hold_speed_multiplier,
         lock_id=payload.lock_id,
     )
-    await ws_manager.broadcast(
+    await _broadcast_event(
         "slot_locked",
         {
             "lock": lock_rec,
@@ -298,12 +375,34 @@ async def create_booking(
     return {"booking": booking, "lock": lock_rec}
 
 
+@app.get("/api/v1/bookings/active")
+async def get_active_booking(
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    data = await RoleService.get_driver_bookings(session, user["id"])
+    return {"booking": data["active"]}
+
+
+@app.get("/api/v1/bookings/history")
+async def booking_history(
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    data = await RoleService.get_driver_bookings(session, user["id"])
+    return {"history": data["history"]}
+
+
 @app.post("/api/v1/bookings/{booking_id}/arrive")
 async def arrive_booking(
-    booking_id: str, user: Dict[str, Any] = Depends(get_current_user)
+    booking_id: str,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    booking = await state_manager.mark_arrived(booking_id, user["id"])
-    await ws_manager.broadcast(
+    booking = await BookingService.mark_arrived(
+        session, booking_id=booking_id, holder_id=user["id"]
+    )
+    await _broadcast_event(
         "slot_updated",
         {
             "locationId": booking["locationId"],
@@ -318,10 +417,14 @@ async def arrive_booking(
 
 @app.post("/api/v1/bookings/{booking_id}/expire")
 async def expire_booking(
-    booking_id: str, user: Dict[str, Any] = Depends(get_current_user)
+    booking_id: str,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    booking = await state_manager.expire_booking_hold(booking_id, user["id"])
-    await ws_manager.broadcast(
+    booking = await BookingService.expire_booking_hold(
+        session, booking_id=booking_id, holder_id=user["id"]
+    )
+    await _broadcast_event(
         "lock_expired",
         {
             "locationId": booking["locationId"],
@@ -339,11 +442,15 @@ async def exit_booking(
     booking_id: str,
     extra_demo_minutes: int = Query(default=0, ge=0),
     user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    booking = await state_manager.complete_session(
-        booking_id, user["id"], extra_demo_minutes=extra_demo_minutes
+    booking = await BookingService.complete_session(
+        session,
+        booking_id=booking_id,
+        holder_id=user["id"],
+        extra_demo_minutes=extra_demo_minutes,
     )
-    await ws_manager.broadcast(
+    await _broadcast_event(
         "slot_updated",
         {
             "locationId": booking["locationId"],
@@ -356,23 +463,144 @@ async def exit_booking(
     return {"booking": booking}
 
 
-@app.get("/api/v1/bookings/history")
-async def booking_history(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
-    items = [b for b in state_manager.booking_history if b.get("holderId") == user["id"]]
-    return {"history": items}
+# ---------------------------------------------------------------------------
+# DRIVER WALLET + ORGANIZER + MALL + GOVERNMENT + OPENCV VISION
+# ---------------------------------------------------------------------------
 
 
-# ---------------------------------------------------------------------------
-# OPENCV PARKING BAY VISION + ORGANIZER / MALL / GOVT / WALLET ENDPOINTS
-# ---------------------------------------------------------------------------
+@app.get("/api/v1/wallet")
+async def get_wallet(
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return await RoleService.get_wallet(session, user["id"])
+
+
+@app.post("/api/v1/wallet/topup")
+async def wallet_topup(
+    payload: WalletTopUpRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return await RoleService.top_up_wallet(session, user["id"], payload.amount)
+
+
+@app.get("/api/v1/organizer/events")
+async def list_organizer_events(
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return {"events": await RoleService.list_organizer_events(session)}
+
+
+@app.post("/api/v1/organizer/events")
+async def create_organizer_event(
+    payload: CreateOrganizerEventRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    result = await RoleService.create_organizer_event(
+        session,
+        owner_user_id=user["id"],
+        name=payload.name,
+        date=payload.date,
+        time_str=payload.time,
+        location_name=payload.location_name,
+        price_per_hour=payload.price_per_hour,
+    )
+    await _broadcast_event("location_added", {"location": result["location"]})
+    return result
+
+
+@app.put("/api/v1/organizer/events/{location_id}/zone")
+async def save_captured_zone(
+    location_id: str,
+    payload: SaveCapturedZoneRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    loc = await RoleService.save_captured_zone(session, location_id, payload.zone)
+    await _broadcast_event("location_updated", {"location": loc})
+    return {"location": loc}
+
+
+@app.post("/api/v1/organizer/slots/toggle-block")
+async def toggle_slot_block(
+    payload: ToggleSlotBlockRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    slot = await RoleService.toggle_slot_blocked(
+        session, payload.location_id, payload.zone_id, payload.slot_id
+    )
+    await _broadcast_event(
+        "slot_updated",
+        {
+            "locationId": payload.location_id,
+            "zoneId": payload.zone_id,
+            "slotId": payload.slot_id,
+            "status": slot["status"],
+        },
+    )
+    return {"slot": slot}
+
+
+@app.get("/api/v1/mall/cameras")
+async def list_mall_cameras(
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return {"cameras": await RoleService.list_mall_cameras(session)}
+
+
+@app.post("/api/v1/mall/cameras")
+async def add_mall_camera(
+    payload: AddMallCameraRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    cam = await RoleService.add_mall_camera(
+        session,
+        owner_user_id=user["id"],
+        name=payload.name,
+        zone_label=payload.zone_label,
+        rtsp_url=payload.rtsp_url,
+        status=payload.status,
+        total_bays=payload.total_bays,
+    )
+    return {"camera": cam}
+
+
+@app.post("/api/v1/mall/pricing")
+async def update_mall_pricing(
+    payload: UpdateMallPricingRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    loc = await RoleService.update_mall_pricing(
+        session,
+        location_id=payload.location_id,
+        price_per_hour=payload.price_per_hour,
+        peak_multiplier=payload.peak_multiplier,
+    )
+    await _broadcast_event(
+        "pricing_updated",
+        {
+            "locationId": payload.location_id,
+            "pricePerHour": payload.price_per_hour,
+            "peakMultiplier": payload.peak_multiplier,
+        },
+    )
+    return {"location": loc}
 
 
 @app.post("/api/v1/vision/detect-slots")
-async def vision_detect_slots(payload: VisionAnalyzeRequest) -> Dict[str, Any]:
+async def vision_detect_slots(
+    payload: VisionAnalyzeRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
     slot_ids = None
     if payload.location_id and payload.zone_id:
-        loc = next((l for l in state_manager.locations if l["id"] == payload.location_id), None)
-        zone = next((z for z in loc["zones"] if z["id"] == payload.zone_id), None) if loc else None
+        loc = await RoleService.get_location(session, payload.location_id)
+        zone = next((z for z in loc["zones"] if z["id"] == payload.zone_id), None)
         if zone:
             slot_ids = [s["id"] for s in zone["slots"]]
 
@@ -384,10 +612,13 @@ async def vision_detect_slots(payload: VisionAnalyzeRequest) -> Dict[str, Any]:
     )
 
     if payload.apply_to_zone and payload.location_id and payload.zone_id:
-        updated_loc = await state_manager.apply_vision_detections(
-            payload.location_id, payload.zone_id, result["boxes"]
+        updated_loc = await RoleService.apply_vision_detections(
+            session,
+            location_id=payload.location_id,
+            zone_id=payload.zone_id,
+            boxes=result["boxes"],
         )
-        await ws_manager.broadcast(
+        await _broadcast_event(
             "vision_update",
             {
                 "locationId": payload.location_id,
@@ -400,227 +631,42 @@ async def vision_detect_slots(payload: VisionAnalyzeRequest) -> Dict[str, Any]:
     return result
 
 
-@app.post("/api/v1/organizer/events")
-async def create_organizer_event(
-    payload: CreateOrganizerEventRequest, user: Dict[str, Any] = Depends(get_current_user)
+@app.get("/api/v1/govt/cameras")
+async def list_govt_cameras(
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
-    loc_id = f"evt-loc-{int(time.time()) % 100000}"
-    zone_id = f"{loc_id}-z1"
-    slots = []
-    for idx in range(24):
-        r, c = divmod(idx, 6)
-        slots.append(
-            {
-                "id": f"{chr(65 + r)}{c + 1:02d}",
-                "zoneId": zone_id,
-                "row": r,
-                "col": c,
-                "status": "available",
-                "size": "standard",
-            }
-        )
-    new_loc = recompute_availability(
-        {
-            "id": loc_id,
-            "name": payload.name,
-            "subtitle": "Organizer Pop-up Event Lot",
-            "category": "event",
-            "neighborhood": payload.location_name,
-            "address": f"{payload.location_name}, Kolkata",
-            "distanceKm": 3.1,
-            "walkMinutes": 3,
-            "walkDestination": f"{payload.name} Main Gate",
-            "pricePerHour": payload.price_per_hour,
-            "minHours": 1,
-            "rating": 4.7,
-            "visibleTo": "all",
-            "coordinates": {"x": 64, "y": 62},
-            "openHours": payload.time,
-            "eventDate": f"{payload.date} • {payload.time}",
-            "features": ["Pop-up Event Grid", "Marshals On-Site"],
-            "imageGradient": "from-orange-950 via-amber-900 to-stone-900",
-            "zones": [
-                {
-                    "id": zone_id,
-                    "label": "Captured Turf — Zone A",
-                    "shortLabel": "Zone A",
-                    "rows": 4,
-                    "cols": 6,
-                    "aisleAfterRows": [1],
-                    "entryLabel": "Event Gate 1 IN",
-                    "exitLabel": "Service Exit OUT",
-                    "slots": slots,
-                }
-            ],
-        }
-    )
-    new_event = {
-        "id": f"evt-{int(time.time()) % 100000}",
-        "name": payload.name,
-        "date": payload.date,
-        "time": payload.time,
-        "locationName": payload.location_name,
-        "locationId": loc_id,
-        "pricePerHour": payload.price_per_hour,
-        "spotsCreated": 24,
-        "bookedCount": 0,
-        "earningsToday": 0,
-        "status": "upcoming",
-    }
-    state_manager.locations.insert(0, new_loc)
-    state_manager.organizer_events.insert(0, new_event)
-    await ws_manager.broadcast("location_added", {"location": new_loc})
-    return {"location": new_loc, "event": new_event}
-
-
-@app.put("/api/v1/organizer/events/{location_id}/zone")
-async def save_captured_zone(
-    location_id: str,
-    payload: SaveCapturedZoneRequest,
-    user: Dict[str, Any] = Depends(get_current_user),
-) -> Dict[str, Any]:
-    loc = next((l for l in state_manager.locations if l["id"] == location_id), None)
-    if not loc:
-        raise HTTPException(status_code=404, detail="Location not found")
-    loc["zones"] = [payload.zone]
-    recompute_availability(loc)
-    for ev in state_manager.organizer_events:
-        if ev["locationId"] == location_id:
-            ev["spotsCreated"] = len(payload.zone.get("slots", []))
-    await ws_manager.broadcast("location_updated", {"location": loc})
-    return {"location": loc}
-
-
-@app.post("/api/v1/organizer/slots/toggle-block")
-async def toggle_slot_block(
-    payload: ToggleSlotBlockRequest, user: Dict[str, Any] = Depends(get_current_user)
-) -> Dict[str, Any]:
-    slot = await state_manager.toggle_slot_blocked(
-        payload.location_id, payload.zone_id, payload.slot_id
-    )
-    await ws_manager.broadcast(
-        "slot_updated",
-        {
-            "locationId": payload.location_id,
-            "zoneId": payload.zone_id,
-            "slotId": payload.slot_id,
-            "status": slot["status"],
-        },
-    )
-    return {"slot": slot}
-
-
-@app.post("/api/v1/mall/cameras")
-async def add_mall_camera(
-    payload: AddMallCameraRequest, user: Dict[str, Any] = Depends(get_current_user)
-) -> Dict[str, Any]:
-    cam = {
-        "id": f"cam-{int(time.time()) % 10000}",
-        "name": payload.name,
-        "zoneLabel": payload.zone_label,
-        "rtspUrl": payload.rtsp_url,
-        "status": payload.status,
-        "detectedCars": payload.total_bays // 3,
-        "totalBays": payload.total_bays,
-        "lastPing": "Just connected",
-    }
-    state_manager.mall_cameras.insert(0, cam)
-    return {"camera": cam}
-
-
-@app.post("/api/v1/mall/pricing")
-async def update_mall_pricing(
-    payload: UpdateMallPricingRequest, user: Dict[str, Any] = Depends(get_current_user)
-) -> Dict[str, Any]:
-    loc = next((l for l in state_manager.locations if l["id"] == payload.location_id), None)
-    if not loc:
-        raise HTTPException(status_code=404, detail="Location not found")
-    loc["pricePerHour"] = payload.price_per_hour
-    loc["peakMultiplier"] = payload.peak_multiplier
-    await ws_manager.broadcast(
-        "pricing_updated",
-        {
-            "locationId": payload.location_id,
-            "pricePerHour": payload.price_per_hour,
-            "peakMultiplier": payload.peak_multiplier,
-        },
-    )
-    return {"location": loc}
+    return {"cameras": await RoleService.list_traffic_cams(session)}
 
 
 @app.post("/api/v1/govt/zones")
 async def publish_govt_zone(
-    payload: PublishGovtZoneRequest, user: Dict[str, Any] = Depends(get_current_user)
+    payload: PublishGovtZoneRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
     if user["role"] != "government":
-        raise HTTPException(status_code=403, detail="Only Traffic Authority accounts may publish govt zones")
-    loc_id = f"govt-{int(time.time()) % 100000}"
-    cols = min(8, max(4, (payload.capacity + 1) // 2))
-    rows = (payload.capacity + cols - 1) // cols
-    zone_id = f"{loc_id}-z1"
-    slots = []
-    for idx in range(payload.capacity):
-        r, c = divmod(idx, cols)
-        slots.append(
-            {
-                "id": f"G-{chr(65 + r)}{c + 1:02d}",
-                "zoneId": zone_id,
-                "row": r,
-                "col": c,
-                "status": "available",
-                "size": "standard",
-            }
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=403,
+            detail="Only Traffic Authority accounts may publish govt zones",
         )
-    new_loc = recompute_availability(
-        {
-            "id": loc_id,
-            "name": payload.name,
-            "subtitle": "Kolkata Traffic Authority Regulated Zone",
-            "category": "govt",
-            "neighborhood": payload.neighborhood,
-            "address": f"{payload.neighborhood}, Kolkata",
-            "distanceKm": 1.5,
-            "walkMinutes": 2,
-            "walkDestination": payload.neighborhood,
-            "pricePerHour": payload.price_per_hour,
-            "minHours": 1,
-            "rating": 4.5,
-            "visibleTo": "drivers_only",
-            "coordinates": payload.coordinates,
-            "openHours": payload.open_hours,
-            "features": ["Traffic Authority Verified", "Signal CCTV Monitored", "Drivers Only"],
-            "imageGradient": "from-slate-900 via-slate-800 to-amber-950",
-            "zones": [
-                {
-                    "id": zone_id,
-                    "label": f"{payload.neighborhood} — Roadside Curb Strip",
-                    "shortLabel": "Curb A",
-                    "rows": rows,
-                    "cols": cols,
-                    "aisleAfterRows": [0],
-                    "entryLabel": "Main Approach",
-                    "exitLabel": "Signal Exit",
-                    "slots": slots,
-                }
-            ],
-        }
+    loc = await RoleService.publish_govt_zone(
+        session,
+        owner_user_id=user["id"],
+        name=payload.name,
+        neighborhood=payload.neighborhood,
+        capacity=payload.capacity,
+        price_per_hour=payload.price_per_hour,
+        open_hours=payload.open_hours,
+        coordinates=payload.coordinates,
     )
-    state_manager.locations.insert(0, new_loc)
-    await ws_manager.broadcast("location_added", {"location": new_loc})
-    return {"location": new_loc}
-
-
-@app.post("/api/v1/wallet/topup")
-async def wallet_topup(
-    payload: WalletTopUpRequest, user: Dict[str, Any] = Depends(get_current_user)
-) -> Dict[str, Any]:
-    wallet = state_manager.wallets.setdefault(user["id"], {"balance": 840})
-    wallet["balance"] += payload.amount
-    return {"balance": wallet["balance"], "amount": payload.amount}
+    await _broadcast_event("location_added", {"location": loc})
+    return {"location": loc}
 
 
 # ---------------------------------------------------------------------------
-# REAL-TIME WEBSOCKET FOR SLOTS & TEMPORARY LOCKS
+# REAL-TIME WEBSOCKET FOR SLOTS, TEMPORARY LOCKS & LIVE AVAILABILITY
 # ---------------------------------------------------------------------------
 
 
@@ -628,12 +674,15 @@ async def wallet_topup(
 async def slots_websocket(websocket: WebSocket) -> None:
     await ws_manager.connect(websocket)
     try:
+        active_locks = await redis_layer.list_active_locks()
+        availability = await redis_layer.get_live_availability()
         await ws_manager.send_personal(
             websocket,
             {
                 "event": "snapshot",
                 "data": {
-                    "activeLocks": state_manager.get_active_locks_list(),
+                    "activeLocks": active_locks,
+                    "availability": availability,
                     "timestamp": int(time.time() * 1000),
                 },
             },

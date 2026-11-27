@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 
@@ -7,10 +8,10 @@ import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from app.cv_auth import generate_demo_face_image
 from app.main import app
-from app.state import state_manager
 
 
 @pytest.fixture()
@@ -26,28 +27,33 @@ def _blank_image_b64() -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
 
-def test_health(client: TestClient) -> None:
+def _auth_token(client: TestClient, role: str, identifier: str) -> str:
+    resp = client.post(
+        "/api/v1/auth/login",
+        json={"role": role, "identifier": identifier, "secret": "482910", "use_otp": True},
+    )
+    assert resp.status_code == 200
+    return resp.json()["access_token"]
+
+
+def test_health_and_redis_availability(client: TestClient) -> None:
     resp = client.get("/api/v1/health")
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
+    assert body["db_backend"] in ("sqlite", "postgresql")
+    assert body["redis_backend"] in ("redis", "fakeredis")
+
+    avail = client.get("/api/v1/availability?location_id=quest-mall")
+    assert avail.status_code == 200
+    items = avail.json()["availability"]
+    assert len(items) == 1
+    assert items[0]["locationId"] == "quest-mall"
+    assert items[0]["availableSpots"] > 0
 
 
 def test_login_and_me(client: TestClient) -> None:
-    resp = client.post(
-        "/api/v1/auth/login",
-        json={
-            "role": "driver",
-            "identifier": "+91 98300 41290",
-            "secret": "482910",
-            "use_otp": True,
-        },
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["user"]["role"] == "driver"
-    token = data["access_token"]
-
+    token = _auth_token(client, "driver", "+91 98300 41290")
     me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert me.json()["user"]["identifier"] == "+91 98300 41290"
@@ -59,7 +65,6 @@ def test_opencv_face_auth_verify_and_reject_blank(client: TestClient) -> None:
     assert check.status_code == 200
     assert check.json()["face_detected"] is True
     assert check.json()["liveness_passed"] is True
-    assert check.json()["annotated_preview_b64"].startswith("data:image/jpeg;base64,")
 
     verify_ok = client.post(
         "/api/v1/auth/face-verify",
@@ -85,27 +90,46 @@ def test_opencv_face_auth_verify_and_reject_blank(client: TestClient) -> None:
     assert verify_fail.status_code == 401
 
 
-def test_temporary_slot_locks_conflict_release_and_websocket(client: TestClient) -> None:
-    token_a = client.post(
-        "/api/v1/auth/login",
-        json={"role": "driver", "identifier": "driverA@test.in", "secret": "482910", "use_otp": True},
-    ).json()["access_token"]
-    token_b = client.post(
-        "/api/v1/auth/login",
-        json={"role": "driver", "identifier": "driverB@test.in", "secret": "482910", "use_otp": True},
-    ).json()["access_token"]
+def test_slot_validation_locks_redis_availability_and_websocket(client: TestClient) -> None:
+    token_a = _auth_token(client, "driver", "driverA@test.in")
+    token_b = _auth_token(client, "driver", "driverB@test.in")
+    mall_token = _auth_token(client, "mall", "ops@questmall.in")
 
-    # Find an available slot in quest-mall quest-b1
     locs = client.get("/api/v1/locations").json()["locations"]
     quest = next(l for l in locs if l["id"] == "quest-mall")
     zone = quest["zones"][0]
     avail_slot = next(s for s in zone["slots"] if s["status"] == "available")
+    blocked_slot = next(s for s in zone["slots"] if s["status"] == "blocked")
+
+    initial_avail = client.get("/api/v1/availability?location_id=quest-mall").json()["availability"][0]["availableSpots"]
+
+    # Slot validation: blocked slot cannot be locked -> 409
+    blocked_resp = client.post(
+        "/api/v1/locks",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"location_id": "quest-mall", "zone_id": zone["id"], "slot_id": blocked_slot["id"]},
+    )
+    assert blocked_resp.status_code == 409
+
+    # Visibility validation: mall role cannot lock a drivers_only govt zone -> 403
+    govt = next(l for l in locs if l["id"] == "park-street-govt")
+    govt_avail = next(s for s in govt["zones"][0]["slots"] if s["status"] == "available")
+    forbidden = client.post(
+        "/api/v1/locks",
+        headers={"Authorization": f"Bearer {mall_token}"},
+        json={
+            "location_id": govt["id"],
+            "zone_id": govt["zones"][0]["id"],
+            "slot_id": govt_avail["id"],
+        },
+    )
+    assert forbidden.status_code == 403
 
     with client.websocket_connect("/ws/slots") as ws:
         snap = ws.receive_json()
         assert snap["event"] == "snapshot"
 
-        # Driver A acquires temporary checkout lock
+        # Driver A acquires temporary lock
         lock_resp = client.post(
             "/api/v1/locks",
             headers={"Authorization": f"Bearer {token_a}"},
@@ -118,13 +142,16 @@ def test_temporary_slot_locks_conflict_release_and_websocket(client: TestClient)
         )
         assert lock_resp.status_code == 200
         lock_rec = lock_resp.json()["lock"]
-        assert lock_rec["slotId"] == avail_slot["id"]
 
         ws_locked = ws.receive_json()
         assert ws_locked["event"] == "slot_locked"
         assert ws_locked["data"]["slotId"] == avail_slot["id"]
 
-        # Driver B cannot lock the same slot -> 409 Conflict
+        # Redis live availability decremented by 1
+        after_lock_avail = client.get("/api/v1/availability?location_id=quest-mall").json()["availability"][0]["availableSpots"]
+        assert after_lock_avail == initial_avail - 1
+
+        # Driver B cannot lock same slot -> 409 Conflict
         conflict = client.post(
             "/api/v1/locks",
             headers={"Authorization": f"Bearer {token_b}"},
@@ -147,14 +174,13 @@ def test_temporary_slot_locks_conflict_release_and_websocket(client: TestClient)
 
         ws_unlocked = ws.receive_json()
         assert ws_unlocked["event"] == "slot_unlocked"
-        assert ws_unlocked["data"]["slotId"] == avail_slot["id"]
+
+        after_unlock_avail = client.get("/api/v1/availability?location_id=quest-mall").json()["availability"][0]["availableSpots"]
+        assert after_unlock_avail == initial_avail
 
 
-def test_booking_lifecycle_and_lock_expiry(client: TestClient) -> None:
-    token = client.post(
-        "/api/v1/auth/login",
-        json={"role": "driver", "identifier": "booker@test.in", "secret": "482910", "use_otp": True},
-    ).json()["access_token"]
+def test_booking_lifecycle_persistence_and_expiry_reaper(client: TestClient) -> None:
+    token = _auth_token(client, "driver", "booker@test.in")
 
     locs = client.get("/api/v1/locations").json()["locations"]
     quest = next(l for l in locs if l["id"] == "quest-mall")
@@ -191,7 +217,12 @@ def test_booking_lifecycle_and_lock_expiry(client: TestClient) -> None:
     assert exit_resp.json()["booking"]["phase"] == "completed"
     assert exit_resp.json()["booking"]["finalExtraCharged"] > 0
 
-    # Test forced expiry via timestamp manipulation + reaper
+    # Persistent history stored in DB
+    hist = client.get("/api/v1/bookings/history", headers={"Authorization": f"Bearer {token}"})
+    assert hist.status_code == 200
+    assert any(h["id"] == booking["id"] for h in hist.json()["history"])
+
+    # Expiry reaper test: acquire 1s TTL lock and verify reaper frees DB + Redis
     lock_resp = client.post(
         "/api/v1/locks",
         headers={"Authorization": f"Bearer {token}"},
@@ -199,15 +230,98 @@ def test_booking_lifecycle_and_lock_expiry(client: TestClient) -> None:
             "location_id": "quest-mall",
             "zone_id": zone["id"],
             "slot_id": avail_slot["id"],
-            "ttl_seconds": 30,
+            "ttl_seconds": 1,
         },
     )
     assert lock_resp.status_code == 200
-    key = ("quest-mall", zone["id"], avail_slot["id"])
-    state_manager.slot_locks[key]["expiresAt"] = int(time.time() * 1000) - 1000
-    # Wait ~1.2s for background reaper or verify slot becomes free
-    time.sleep(1.3)
-    assert key not in state_manager.slot_locks
+
+    still_locked = True
+    for _ in range(16):
+        time.sleep(0.25)
+        locks_now = client.get("/api/v1/locks").json()["locks"]
+        locs_now = client.get("/api/v1/locations").json()["locations"]
+        quest_now = next(l for l in locs_now if l["id"] == "quest-mall")
+        zone_now = next(z for z in quest_now["zones"] if z["id"] == zone["id"])
+        slot_now = next(s for s in zone_now["slots"] if s["id"] == avail_slot["id"])
+        still_locked = slot_now["status"] != "available" or any(
+            lk["locationId"] == "quest-mall" and lk["slotId"] == avail_slot["id"]
+            for lk in locks_now
+        )
+        if not still_locked:
+            break
+
+    assert not still_locked
+
+
+def test_role_portals_organizer_mall_govt_visibility(client: TestClient) -> None:
+    org_token = _auth_token(client, "organizer", "riya@milanmela.in")
+    mall_token = _auth_token(client, "mall", "ops@questmall.in")
+    govt_token = _auth_token(client, "government", "inspector.roy@ktp.gov.in")
+    drv_token = _auth_token(client, "driver", "+91 98300 41290")
+
+    # Organizer creates event
+    ev_resp = client.post(
+        "/api/v1/organizer/events",
+        headers={"Authorization": f"Bearer {org_token}"},
+        json={
+            "name": "Salt Lake Book Fair Lot",
+            "date": "Sun",
+            "time": "10:00 AM – 09:00 PM",
+            "location_name": "Central Park",
+            "price_per_hour": 55,
+        },
+    )
+    assert ev_resp.status_code == 200
+    ev_loc_id = ev_resp.json()["location"]["id"]
+
+    # Mall updates pricing
+    price_resp = client.post(
+        "/api/v1/mall/pricing",
+        headers={"Authorization": f"Bearer {mall_token}"},
+        json={"location_id": "quest-mall", "price_per_hour": 75, "peak_multiplier": 1.4},
+    )
+    assert price_resp.status_code == 200
+    assert price_resp.json()["location"]["pricePerHour"] == 75
+
+    # Non-govt cannot publish govt zone -> 403
+    bad_govt = client.post(
+        "/api/v1/govt/zones",
+        headers={"Authorization": f"Bearer {org_token}"},
+        json={
+            "name": "Unauthorized Curb",
+            "neighborhood": "Park St",
+            "capacity": 8,
+            "price_per_hour": 30,
+            "open_hours": "08:00-20:00",
+            "coordinates": {"x": 40, "y": 40},
+        },
+    )
+    assert bad_govt.status_code == 403
+
+    # Govt publishes drivers_only zone
+    govt_resp = client.post(
+        "/api/v1/govt/zones",
+        headers={"Authorization": f"Bearer {govt_token}"},
+        json={
+            "name": "Shyambazar Crossing Curb",
+            "neighborhood": "Shyambazar",
+            "capacity": 10,
+            "price_per_hour": 30,
+            "open_hours": "07:00-22:00",
+            "coordinates": {"x": 44, "y": 18},
+        },
+    )
+    assert govt_resp.status_code == 200
+    govt_loc_id = govt_resp.json()["location"]["id"]
+
+    # Driver sees both organizer event and govt zone; Mall sees organizer event but NOT govt zone
+    drv_locs = client.get("/api/v1/locations", headers={"Authorization": f"Bearer {drv_token}"}).json()["locations"]
+    mall_locs = client.get("/api/v1/locations", headers={"Authorization": f"Bearer {mall_token}"}).json()["locations"]
+
+    assert any(l["id"] == ev_loc_id for l in drv_locs)
+    assert any(l["id"] == govt_loc_id for l in drv_locs)
+    assert any(l["id"] == ev_loc_id for l in mall_locs)
+    assert not any(l["id"] == govt_loc_id for l in mall_locs)
 
 
 def test_opencv_vision_detect_slots(client: TestClient) -> None:

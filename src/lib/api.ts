@@ -4,6 +4,12 @@ import {
   ParkingZoneFloor,
   UserRole,
 } from '../types/parking';
+import {
+  MallCamera,
+  OrganizerEvent,
+  TrafficSignalCam,
+  WalletTransaction,
+} from '../mock/operationsData';
 
 const TOKEN_STORAGE_KEY = 'parkview_access_token';
 
@@ -170,6 +176,34 @@ export const parkViewApi = {
       body: JSON.stringify(payload),
     }),
 
+  getMe: () => apiFetch<{ user: AuthUser }>('/api/v1/auth/me'),
+
+  enrollFace: (face_image_b64: string) =>
+    apiFetch<{ ok: boolean; cv_verification: CvVerificationResult; user: AuthUser }>(
+      '/api/v1/auth/face-enroll',
+      {
+        method: 'POST',
+        body: JSON.stringify({ face_image_b64 }),
+      }
+    ),
+
+  fetchAvailability: (role?: UserRole | null, locationId?: string) => {
+    const params = new URLSearchParams();
+    if (role) params.set('role', role);
+    if (locationId) params.set('location_id', locationId);
+    const qs = params.toString();
+    return apiFetch<{
+      source: string;
+      availability: Array<{
+        locationId: string;
+        totalSpots: number;
+        availableSpots: number;
+        pricePerHour: number;
+        peakMultiplier: number;
+      }>;
+    }>(qs ? `/api/v1/availability?${qs}` : '/api/v1/availability');
+  },
+
   fetchLocations: (role?: UserRole | null) =>
     apiFetch<{ locations: ParkingLocation[]; activeLocks: SlotLockRecord[] }>(
       role ? `/api/v1/locations?role=${encodeURIComponent(role)}` : '/api/v1/locations'
@@ -222,6 +256,24 @@ export const parkViewApi = {
       `/api/v1/bookings/${bookingId}/exit?extra_demo_minutes=${extraDemoMinutes}`,
       { method: 'POST' }
     ),
+
+  fetchActiveBooking: () =>
+    apiFetch<{ booking: ActiveBooking | null }>('/api/v1/bookings/active'),
+
+  fetchBookingHistory: () =>
+    apiFetch<{ history: ActiveBooking[] }>('/api/v1/bookings/history'),
+
+  fetchWallet: () =>
+    apiFetch<{ balance: number; transactions: WalletTransaction[] }>('/api/v1/wallet'),
+
+  fetchOrganizerEvents: () =>
+    apiFetch<{ events: OrganizerEvent[] }>('/api/v1/organizer/events'),
+
+  fetchMallCameras: () =>
+    apiFetch<{ cameras: MallCamera[] }>('/api/v1/mall/cameras'),
+
+  fetchGovtCameras: () =>
+    apiFetch<{ cameras: TrafficSignalCam[] }>('/api/v1/govt/cameras'),
 
   detectSlotsVision: (payload: {
     image_b64?: string;

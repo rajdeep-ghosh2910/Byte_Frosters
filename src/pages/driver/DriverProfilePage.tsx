@@ -1,14 +1,53 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Car, LogOut, ShieldCheck } from 'lucide-react';
+import { Car, LogOut, ScanFace, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { RoleSwitcher } from '../../components/shared/RoleSwitcher';
 import { useParkViewStore } from '../../store/useParkViewStore';
+import { getAuthToken, parkViewApi } from '../../lib/api';
 
 export const DriverProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const userName = useParkViewStore((s) => s.userName);
+  const userIdentifier = useParkViewStore((s) => s.userIdentifier);
+  const faceEnrolled = useParkViewStore((s) => s.faceEnrolled);
+  const setFaceEnrolled = useParkViewStore((s) => s.setFaceEnrolled);
+  const pushToast = useParkViewStore((s) => s.pushToast);
   const logout = useParkViewStore((s) => s.logout);
+
+  const [enrolling, setEnrolling] = useState(false);
+  const [previewB64, setPreviewB64] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const enrollImage = async (b64: string) => {
+    if (!getAuthToken()) {
+      pushToast({
+        title: 'Sign in required',
+        description: 'Sign in first to persist OpenCV face enrollment.',
+        tone: 'warning',
+      });
+      return;
+    }
+    setEnrolling(true);
+    try {
+      const res = await parkViewApi.enrollFace(b64);
+      setFaceEnrolled(res.user.face_enrolled);
+      setPreviewB64(res.cv_verification.annotated_preview_b64 ?? null);
+      pushToast({
+        title: 'OpenCV Face Enrolled',
+        description: `Stored biometric descriptor for ${res.user.full_name}.`,
+        tone: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Enrollment failed',
+        description: err instanceof Error ? err.message : 'No face detected',
+        tone: 'error',
+      });
+    } finally {
+      setEnrolling(false);
+    }
+  };
 
   return (
     <DriverShell>
@@ -24,12 +63,85 @@ export const DriverProfilePage: React.FC = () => {
                 {userName}
               </h2>
               <p className="text-xs text-[#4B5262]">
-                +91 98300 41290 • Kolkata, WB
+                {userIdentifier} • Kolkata, WB
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-[#0F766E]">
-              <ShieldCheck className="h-4 w-4" /> Verified Driver
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-[#0F766E]">
+                <ShieldCheck className="h-4 w-4" /> Verified Driver
+              </span>
+              {faceEnrolled && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                  <ScanFace className="h-4 w-4" /> Face Enrolled
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* OpenCV Face Enrollment */}
+          <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                  <ScanFace className="h-4 w-4 text-emerald-700" />
+                  OpenCV Biometric Face Profile
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#4B5262]">
+                  {faceEnrolled
+                    ? 'Your OpenCV face descriptor is saved for 1-click face sign-in.'
+                    : 'Enroll a frontal face photo for OpenCV biometric login.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={enrolling}
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 bg-white px-3 py-1.5 text-xs font-bold text-[#111318] hover:bg-[#F6F5F1] disabled:opacity-60"
+                >
+                  <Upload className="h-3.5 w-3.5 text-emerald-700" />
+                  Upload Face
+                </button>
+                <button
+                  type="button"
+                  disabled={enrolling}
+                  onClick={async () => {
+                    const { face_image_b64 } = await parkViewApi.getDemoFace(
+                      `driver:${userIdentifier}`
+                    );
+                    await enrollImage(face_image_b64);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {enrolling ? 'Enrolling...' : 'Enroll Demo Face'}
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        void enrollImage(reader.result);
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </div>
+            </div>
+            {previewB64 && (
+              <img
+                src={previewB64}
+                alt="Enrolled OpenCV Face"
+                className="mt-3 h-20 w-20 rounded-xl border border-emerald-300 object-cover"
+              />
+            )}
           </div>
 
           <div className="mt-6 border-t border-black/8 pt-5">
