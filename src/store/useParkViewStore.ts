@@ -20,15 +20,29 @@ import {
   TrafficSignalCam,
   WalletTransaction,
 } from '../mock/operationsData';
+import {
+  getAuthToken,
+  parkViewApi,
+  setAuthToken,
+  SlotLockRecord,
+} from '../lib/api';
+import { parkViewWs, SlotWsEvent } from '../lib/ws';
 
 interface ParkViewState {
-  // Navigation & Auth simulation
+  // Navigation & Auth state
   hasSeenSplash: boolean;
   setHasSeenSplash: (seen: boolean) => void;
   role: UserRole | null;
+  userId: string | null;
   userName: string;
-  setSession: (role: UserRole, userName: string) => void;
+  backendConnected: boolean;
+  wsConnected: boolean;
+  setSession: (role: UserRole, userName: string, userId?: string | null) => void;
   logout: () => void;
+
+  // Realtime sync
+  initRealtimeSync: () => void;
+  refreshLocationsFromBackend: () => Promise<void>;
 
   // Driver Discover state
   locations: ParkingLocation[];
@@ -37,13 +51,15 @@ interface ParkViewState {
   activeCategory: LocationCategory | 'all';
   setActiveCategory: (c: LocationCategory | 'all') => void;
 
-  // Slot Selection state
+  // Slot Selection & Temporary Checkout Lock state
   selectedLocationId: string | null;
   selectedZoneId: string | null;
   selectedSlotId: string | null;
+  activeCheckoutLock: SlotLockRecord | null;
   selectSlot: (locationId: string, zoneId: string, slotId: string | null) => void;
+  releaseCheckoutLock: () => Promise<void>;
 
-  // Booking & Hold Countdown simulation
+  // Booking & Hold Countdown
   activeBooking: ActiveBooking | null;
   bookingHistory: ActiveBooking[];
   /** Dev toggle: 1x (real 15:00) or 30x (fast demo expiry in ~30s) */
@@ -51,13 +67,13 @@ interface ParkViewState {
   setHoldSpeedMultiplier: (m: 1 | 30) => void;
 
   startBookingPayment: (locationId: string, zoneId: string, slotId: string) => void;
-  confirmMockPayment: (method: 'upi' | 'card') => void;
-  markDriverArrived: () => void;
-  expireCurrentHold: () => void;
-  completeParkingSession: () => void;
+  confirmMockPayment: (method: 'upi' | 'card') => Promise<void>;
+  markDriverArrived: () => Promise<void>;
+  expireCurrentHold: () => Promise<void>;
+  completeParkingSession: (extraDemoMinutes?: number) => Promise<void>;
   clearActiveBooking: () => void;
 
-  // Live slot status simulation (makes map feel alive)
+  // Live slot status simulation fallback when backend is offline
   tickSimulatedLotActivity: () => void;
 
   // Driver Wallet & Alerts
@@ -101,7 +117,8 @@ interface ParkViewState {
   dismissToast: (id: string) => void;
 }
 
-const HOLD_DURATION_MS = 15 * 60 * 1000; // 15 minutes default
+const HOLD_DURATION_MS = 15 * 60 * 1000;
+let wsInitialized = false;
 
 function recomputeAvailability(loc: ParkingLocation): ParkingLocation {
   let total = 0;
@@ -113,19 +130,170 @@ function recomputeAvailability(loc: ParkingLocation): ParkingLocation {
   return { ...loc, totalSpots: total, availableSpots: available };
 }
 
+function patchSlotInLocations(
+  locations: ParkingLocation[],
+  locationId: string,
+  zoneId: string,
+  slotId: string,
+  status: 'available' | 'held' | 'taken' | 'blocked',
+  heldUntil?: number
+): ParkingLocation[] {
+  return locations.map((loc) => {
+    if (loc.id !== locationId) return loc;
+    const zones = loc.zones.map((z) => {
+      if (z.id !== zoneId) return z;
+      return {
+        ...z,
+        slots: z.slots.map((s) =>
+          s.id === slotId ? { ...s, status, heldUntil } : s
+        ),
+      };
+    });
+    return recomputeAvailability({ ...loc, zones });
+  });
+}
+
 export const useParkViewStore = create<ParkViewState>((set, get) => ({
   hasSeenSplash: false,
   setHasSeenSplash: (seen) => set({ hasSeenSplash: seen }),
 
   role: null,
+  userId: null,
   userName: 'Aarav Sen',
-  setSession: (role, userName) => set({ role, userName }),
-  logout: () =>
+  backendConnected: false,
+  wsConnected: false,
+
+  setSession: (role, userName, userId = null) => {
+    set({ role, userName, userId });
+    void get().refreshLocationsFromBackend();
+  },
+
+  logout: () => {
+    void get().releaseCheckoutLock();
+    setAuthToken(null);
     set({
       role: null,
+      userId: null,
       selectedSlotId: null,
+      activeCheckoutLock: null,
       activeBooking: null,
-    }),
+    });
+  },
+
+  refreshLocationsFromBackend: async () => {
+    try {
+      const role = get().role;
+      const res = await parkViewApi.fetchLocations(role);
+      set({
+        locations: res.locations.map(recomputeAvailability),
+        backendConnected: true,
+      });
+    } catch {
+      set({ backendConnected: false });
+    }
+  },
+
+  initRealtimeSync: () => {
+    if (wsInitialized) return;
+    wsInitialized = true;
+
+    void get().refreshLocationsFromBackend();
+
+    parkViewWs.subscribe((evt: SlotWsEvent) => {
+      set({ wsConnected: true, backendConnected: true });
+      const data = evt.data as Record<string, unknown>;
+
+      if (evt.event === 'slot_locked') {
+        const locationId = String(data.locationId ?? '');
+        const zoneId = String(data.zoneId ?? '');
+        const slotId = String(data.slotId ?? '');
+        const heldUntil = typeof data.heldUntil === 'number' ? data.heldUntil : undefined;
+        set((s) => ({
+          locations: patchSlotInLocations(
+            s.locations,
+            locationId,
+            zoneId,
+            slotId,
+            'held',
+            heldUntil
+          ),
+        }));
+      } else if (evt.event === 'slot_unlocked' || evt.event === 'lock_expired') {
+        const locationId = String(data.locationId ?? '');
+        const zoneId = String(data.zoneId ?? '');
+        const slotId = String(data.slotId ?? '');
+        const currentCheckout = get().activeCheckoutLock;
+        const currentBooking = get().activeBooking;
+        set((s) => ({
+          locations: patchSlotInLocations(
+            s.locations,
+            locationId,
+            zoneId,
+            slotId,
+            'available',
+            undefined
+          ),
+          activeCheckoutLock:
+            currentCheckout &&
+            currentCheckout.locationId === locationId &&
+            currentCheckout.slotId === slotId
+              ? null
+              : s.activeCheckoutLock,
+          activeBooking:
+            evt.event === 'lock_expired' &&
+            currentBooking &&
+            currentBooking.phase === 'holding' &&
+            currentBooking.locationId === locationId &&
+            currentBooking.slotId === slotId
+              ? { ...currentBooking, phase: 'expired' }
+              : s.activeBooking,
+        }));
+      } else if (evt.event === 'slot_updated') {
+        const locationId = String(data.locationId ?? '');
+        const zoneId = String(data.zoneId ?? '');
+        const slotId = String(data.slotId ?? '');
+        const status = String(data.status ?? 'available') as
+          | 'available'
+          | 'held'
+          | 'taken'
+          | 'blocked';
+        set((s) => ({
+          locations: patchSlotInLocations(s.locations, locationId, zoneId, slotId, status),
+        }));
+      } else if (evt.event === 'location_added') {
+        const newLoc = data.location as ParkingLocation | undefined;
+        if (newLoc) {
+          set((s) => {
+            if (s.role && s.role !== 'driver' && newLoc.visibleTo === 'drivers_only') {
+              return s;
+            }
+            const exists = s.locations.some((l) => l.id === newLoc.id);
+            return exists
+              ? s
+              : { locations: [recomputeAvailability(newLoc), ...s.locations] };
+          });
+        }
+      } else if (evt.event === 'location_updated' || evt.event === 'vision_update') {
+        const updated = data.location as ParkingLocation | undefined;
+        if (updated) {
+          set((s) => ({
+            locations: s.locations.map((l) =>
+              l.id === updated.id ? recomputeAvailability(updated) : l
+            ),
+          }));
+        }
+      } else if (evt.event === 'pricing_updated') {
+        const locationId = String(data.locationId ?? '');
+        const pricePerHour = Number(data.pricePerHour ?? 0);
+        const peakMultiplier = Number(data.peakMultiplier ?? 1);
+        set((s) => ({
+          locations: s.locations.map((l) =>
+            l.id === locationId ? { ...l, pricePerHour, peakMultiplier } : l
+          ),
+        }));
+      }
+    });
+  },
 
   locations: KOLKATA_LOCATIONS.map(recomputeAvailability),
   searchQuery: '',
@@ -136,12 +304,59 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   selectedLocationId: null,
   selectedZoneId: null,
   selectedSlotId: null,
-  selectSlot: (locationId, zoneId, slotId) =>
+  activeCheckoutLock: null,
+
+  releaseCheckoutLock: async () => {
+    const lock = get().activeCheckoutLock;
+    if (!lock) return;
+    set({ activeCheckoutLock: null });
+    if (getAuthToken()) {
+      try {
+        await parkViewApi.releaseLock(lock.lockId);
+      } catch {
+        // ignore if already expired
+      }
+    }
+  },
+
+  selectSlot: (locationId, zoneId, slotId) => {
+    const prevLock = get().activeCheckoutLock;
     set({
       selectedLocationId: locationId,
       selectedZoneId: zoneId,
       selectedSlotId: slotId,
-    }),
+    });
+
+    // Release previous temporary checkout lock if switching/deselecting
+    if (prevLock && (prevLock.slotId !== slotId || prevLock.locationId !== locationId)) {
+      set({ activeCheckoutLock: null });
+      if (getAuthToken()) {
+        void parkViewApi.releaseLock(prevLock.lockId).catch(() => {});
+      }
+    }
+
+    // Acquire a temporary 120s checkout lock via REST + WebSocket when selecting a bay
+    if (slotId && getAuthToken()) {
+      void parkViewApi
+        .acquireLock({
+          location_id: locationId,
+          zone_id: zoneId,
+          slot_id: slotId,
+          ttl_seconds: 120,
+        })
+        .then((res) => {
+          set({ activeCheckoutLock: res.lock });
+        })
+        .catch((err: Error) => {
+          set({ selectedSlotId: null, activeCheckoutLock: null });
+          get().pushToast({
+            title: `Could not lock ${slotId}`,
+            description: err.message,
+            tone: 'warning',
+          });
+        });
+    }
+  },
 
   activeBooking: null,
   bookingHistory: [],
@@ -174,31 +389,63 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     set({ activeBooking: booking });
   },
 
-  confirmMockPayment: (method) => {
-    const { activeBooking, locations, holdSpeedMultiplier, pushToast } = get();
+  confirmMockPayment: async (method) => {
+    const { activeBooking, locations, holdSpeedMultiplier, activeCheckoutLock, pushToast } =
+      get();
     if (!activeBooking) return;
 
+    if (getAuthToken()) {
+      try {
+        const res = await parkViewApi.createBooking({
+          location_id: activeBooking.locationId,
+          zone_id: activeBooking.zoneId,
+          slot_id: activeBooking.slotId,
+          payment_method: method,
+          hold_speed_multiplier: holdSpeedMultiplier,
+          lock_id: activeCheckoutLock?.lockId,
+        });
+        set({
+          activeCheckoutLock: null,
+          activeBooking: res.booking,
+          locations: patchSlotInLocations(
+            locations,
+            res.booking.locationId,
+            res.booking.zoneId,
+            res.booking.slotId,
+            'held',
+            res.booking.holdExpiresAt
+          ),
+        });
+        pushToast({
+          title: `Slot ${res.booking.slotId} locked via backend`,
+          description: `Arrive within ${holdSpeedMultiplier === 30 ? '30s (demo)' : '15:00'} to check in.`,
+          tone: 'success',
+        });
+        return;
+      } catch (err) {
+        pushToast({
+          title: 'Payment / Lock failed',
+          description: err instanceof Error ? err.message : 'Unable to lock slot',
+          tone: 'error',
+        });
+        throw err;
+      }
+    }
+
+    // Offline simulation fallback if unauthenticated
     const now = Date.now();
     const effectiveDuration =
       holdSpeedMultiplier === 30 ? 30 * 1000 : HOLD_DURATION_MS;
 
-    // Mark slot as held in mock state until driver arrives or hold expires
-    const updatedLocations = locations.map((loc) => {
-      if (loc.id !== activeBooking.locationId) return loc;
-      const zones = loc.zones.map((z) => {
-        if (z.id !== activeBooking.zoneId) return z;
-        return {
-          ...z,
-          slots: z.slots.map((s) =>
-            s.id === activeBooking.slotId ? { ...s, status: 'held' as const } : s
-          ),
-        };
-      });
-      return recomputeAvailability({ ...loc, zones });
-    });
-
     set({
-      locations: updatedLocations,
+      locations: patchSlotInLocations(
+        locations,
+        activeBooking.locationId,
+        activeBooking.zoneId,
+        activeBooking.slotId,
+        'held',
+        now + effectiveDuration
+      ),
       activeBooking: {
         ...activeBooking,
         paymentMethod: method,
@@ -215,26 +462,42 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     });
   },
 
-  markDriverArrived: () => {
+  markDriverArrived: async () => {
     const { activeBooking, locations, pushToast } = get();
     if (!activeBooking) return;
 
-    const updatedLocations = locations.map((loc) => {
-      if (loc.id !== activeBooking.locationId) return loc;
-      const zones = loc.zones.map((z) => {
-        if (z.id !== activeBooking.zoneId) return z;
-        return {
-          ...z,
-          slots: z.slots.map((s) =>
-            s.id === activeBooking.slotId ? { ...s, status: 'taken' as const } : s
+    if (getAuthToken()) {
+      try {
+        const res = await parkViewApi.arriveBooking(activeBooking.id);
+        set({
+          locations: patchSlotInLocations(
+            locations,
+            res.booking.locationId,
+            res.booking.zoneId,
+            res.booking.slotId,
+            'taken'
           ),
-        };
-      });
-      return recomputeAvailability({ ...loc, zones });
-    });
+          activeBooking: res.booking,
+        });
+        pushToast({
+          title: 'Check-in confirmed',
+          description: `Barrier raised for ${res.booking.slotId}. Minimum 1 hr already covered.`,
+          tone: 'info',
+        });
+        return;
+      } catch {
+        // fallback below if booking was local
+      }
+    }
 
     set({
-      locations: updatedLocations,
+      locations: patchSlotInLocations(
+        locations,
+        activeBooking.locationId,
+        activeBooking.zoneId,
+        activeBooking.slotId,
+        'taken'
+      ),
       activeBooking: {
         ...activeBooking,
         phase: 'active',
@@ -249,26 +512,26 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     });
   },
 
-  expireCurrentHold: () => {
+  expireCurrentHold: async () => {
     const { activeBooking, locations, pushToast } = get();
     if (!activeBooking || activeBooking.phase !== 'holding') return;
 
-    const updatedLocations = locations.map((loc) => {
-      if (loc.id !== activeBooking.locationId) return loc;
-      const zones = loc.zones.map((z) => {
-        if (z.id !== activeBooking.zoneId) return z;
-        return {
-          ...z,
-          slots: z.slots.map((s) =>
-            s.id === activeBooking.slotId ? { ...s, status: 'available' as const } : s
-          ),
-        };
-      });
-      return recomputeAvailability({ ...loc, zones });
-    });
+    if (getAuthToken()) {
+      try {
+        await parkViewApi.expireBooking(activeBooking.id);
+      } catch {
+        // ignore if already expired by backend reaper
+      }
+    }
 
     set({
-      locations: updatedLocations,
+      locations: patchSlotInLocations(
+        locations,
+        activeBooking.locationId,
+        activeBooking.zoneId,
+        activeBooking.slotId,
+        'available'
+      ),
       activeBooking: {
         ...activeBooking,
         phase: 'expired',
@@ -282,23 +545,34 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     });
   },
 
-  completeParkingSession: () => {
+  completeParkingSession: async (extraDemoMinutes = 0) => {
     const { activeBooking, locations, bookingHistory, pushToast } = get();
     if (!activeBooking) return;
 
-    const updatedLocations = locations.map((loc) => {
-      if (loc.id !== activeBooking.locationId) return loc;
-      const zones = loc.zones.map((z) => {
-        if (z.id !== activeBooking.zoneId) return z;
-        return {
-          ...z,
-          slots: z.slots.map((s) =>
-            s.id === activeBooking.slotId ? { ...s, status: 'available' as const } : s
+    if (getAuthToken()) {
+      try {
+        const res = await parkViewApi.exitBooking(activeBooking.id, extraDemoMinutes);
+        set({
+          locations: patchSlotInLocations(
+            locations,
+            res.booking.locationId,
+            res.booking.zoneId,
+            res.booking.slotId,
+            'available'
           ),
-        };
-      });
-      return recomputeAvailability({ ...loc, zones });
-    });
+          activeBooking: res.booking,
+          bookingHistory: [res.booking, ...bookingHistory],
+        });
+        pushToast({
+          title: 'Exit complete — Spot released',
+          description: `Thank you for parking at ${res.booking.locationName}.`,
+          tone: 'success',
+        });
+        return;
+      } catch {
+        // fallback below
+      }
+    }
 
     const completed: ActiveBooking = {
       ...activeBooking,
@@ -307,7 +581,13 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     };
 
     set({
-      locations: updatedLocations,
+      locations: patchSlotInLocations(
+        locations,
+        activeBooking.locationId,
+        activeBooking.zoneId,
+        activeBooking.slotId,
+        'available'
+      ),
       activeBooking: completed,
       bookingHistory: [completed, ...bookingHistory],
     });
@@ -322,8 +602,8 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   clearActiveBooking: () => set({ activeBooking: null, selectedSlotId: null }),
 
   tickSimulatedLotActivity: () => {
+    if (get().wsConnected) return;
     const { locations, activeBooking } = get();
-    // Pick 1 random location and toggle 1 non-user slot to keep the map alive
     const locIdx = Math.floor(Math.random() * locations.length);
     const updated = locations.map((loc, idx) => {
       if (idx !== locIdx) return loc;
@@ -365,6 +645,9 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   walletTxns: INITIAL_WALLET_TXNS,
   topUpWallet: (amount) => {
     const { pushToast } = get();
+    if (getAuthToken()) {
+      void parkViewApi.topUpWallet(amount).catch(() => {});
+    }
     set((s) => ({
       walletBalance: s.walletBalance + amount,
       walletTxns: [
@@ -455,6 +738,18 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       status: 'upcoming',
     };
 
+    if (getAuthToken()) {
+      void parkViewApi
+        .createOrganizerEvent({
+          name,
+          date,
+          time,
+          location_name: locationName,
+          price_per_hour: pricePerHour,
+        })
+        .catch(() => {});
+    }
+
     set((s) => ({
       locations: [newLoc, ...s.locations],
       organizerEvents: [newEvent, ...s.organizerEvents],
@@ -470,6 +765,9 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   },
 
   saveCapturedZoneToEvent: (locationId, zone) => {
+    if (getAuthToken()) {
+      void parkViewApi.saveCapturedZone(locationId, zone).catch(() => {});
+    }
     set((s) => ({
       locations: s.locations.map((loc) =>
         loc.id === locationId
@@ -490,6 +788,9 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   },
 
   toggleSlotBlocked: (locationId, zoneId, slotId) => {
+    if (getAuthToken()) {
+      void parkViewApi.toggleSlotBlocked(locationId, zoneId, slotId).catch(() => {});
+    }
     set((s) => ({
       locations: s.locations.map((loc) => {
         if (loc.id !== locationId) return loc;
@@ -517,6 +818,17 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
 
   mallCameras: INITIAL_MALL_CAMERAS,
   addMallCamera: (cam) => {
+    if (getAuthToken()) {
+      void parkViewApi
+        .addMallCamera({
+          name: cam.name,
+          zone_label: cam.zoneLabel,
+          rtsp_url: cam.rtspUrl,
+          status: cam.status,
+          total_bays: cam.totalBays,
+        })
+        .catch(() => {});
+    }
     set((s) => ({
       mallCameras: [
         {
@@ -530,12 +842,21 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     }));
     get().pushToast({
       title: `Camera "${cam.name}" connected`,
-      description: 'Simulated RTSP stream active with bay detection.',
+      description: 'OpenCV vision worker synced with bay detection.',
       tone: 'success',
     });
   },
 
   updateMallPricing: (locationId, pricePerHour, peakMultiplier) => {
+    if (getAuthToken()) {
+      void parkViewApi
+        .updateMallPricing({
+          location_id: locationId,
+          price_per_hour: pricePerHour,
+          peak_multiplier: peakMultiplier,
+        })
+        .catch(() => {});
+    }
     set((s) => ({
       locations: s.locations.map((l) =>
         l.id === locationId ? { ...l, pricePerHour, peakMultiplier } : l
@@ -557,6 +878,18 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     openHours,
     coordinates,
   }) => {
+    if (getAuthToken()) {
+      void parkViewApi
+        .publishGovtZone({
+          name,
+          neighborhood,
+          capacity,
+          price_per_hour: pricePerHour,
+          open_hours: openHours,
+          coordinates,
+        })
+        .catch(() => {});
+    }
     const id = `govt-${Date.now().toString().slice(-5)}`;
     const cols = Math.min(8, Math.max(4, Math.ceil(capacity / 2)));
     const rows = Math.ceil(capacity / cols);

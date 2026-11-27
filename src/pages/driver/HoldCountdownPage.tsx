@@ -278,7 +278,7 @@ export const HoldCountdownPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={completeParkingSession}
+              onClick={() => void completeParkingSession(demoExtraMinutes)}
               className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#111318] py-4 text-sm font-bold text-white shadow-lg transition hover:bg-[#0D9488]"
             >
               <Clock className="h-4 w-4" /> Leave and Pay (₹{extraCost} due)
