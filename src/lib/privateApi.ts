@@ -41,6 +41,32 @@ export interface PrivatePropertyItem {
   } | null;
 }
 
+export interface VenuePassDetails {
+  bookingType: string;
+  bookingId: string;
+  bookingCode: string;
+  bookingPin: string;
+  venueName: string;
+  venueAddress: string;
+  neighborhood: string;
+  zoneLabel: string;
+  slotId: string;
+  driverName: string;
+  driverContact: string;
+  vehicleNumber: string;
+  vehicleType: string;
+  bookingDate: string;
+  timeSlot: string;
+  durationHours: number;
+  amountPaid: number;
+  overtimeRate: number;
+  paymentMethod: string;
+  nonCancellable: boolean;
+  status: string;
+  entryTimestamp?: number | null;
+  qrPayload: string;
+}
+
 export interface PrivateBookingItem {
   id: string;
   propertyId: string;
@@ -303,6 +329,28 @@ export const privateNetworkApi = {
       session?: ParkingSessionItem;
       message: string;
     }>('/api/parking-sessions/scan-qr', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  verifyVenueQr: (payload: {
+    property_id?: string;
+    qr_payload?: string;
+    qr_image_b64?: string;
+    vehicle_reg?: string;
+    check_in?: boolean;
+    notes?: string;
+  }) =>
+    privFetch<{
+      verified: boolean;
+      checkedIn: boolean;
+      decodedPayload: string;
+      booking?: PrivateBookingItem;
+      property?: PrivatePropertyItem | null;
+      session?: ParkingSessionItem;
+      venuePass?: VenuePassDetails;
+      message: string;
+    }>('/api/v1/bookings/scan-qr', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

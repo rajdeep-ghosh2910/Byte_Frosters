@@ -361,6 +361,11 @@ async def create_booking(
         payment_method=payload.payment_method,
         hold_speed_multiplier=payload.hold_speed_multiplier,
         lock_id=payload.lock_id,
+        booking_date=payload.booking_date,
+        time_slot=payload.time_slot,
+        duration_hours=payload.duration_hours,
+        vehicle_number=payload.vehicle_number,
+        total_amount=payload.total_amount,
     )
     await _broadcast_event(
         "slot_locked",

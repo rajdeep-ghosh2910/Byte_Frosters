@@ -9,12 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .auth import get_current_user, get_optional_user
 from .db import get_db_session
-from .db_models import BookingModel
+from .db_models import BookingModel, ParkingLocationModel, UserModel
 from .qr_service import (
     decode_qr_image_b64,
     generate_qr_data_url,
     generate_qr_png_bytes,
 )
+from .services.booking_service import BookingService
 from .private_models import (
     AutoCareBookingModel,
     AutoCareProviderModel,
@@ -298,6 +299,82 @@ async def get_private_booking_qr(
     }
 
 
+async def _build_standard_venue_pass(
+    session: AsyncSession, std: BookingModel, priv: Optional[PrivateBookingModel] = None
+) -> Dict[str, Any]:
+    loc = await session.get(ParkingLocationModel, std.location_id)
+    holder = await session.get(UserModel, std.holder_id)
+    duration_hrs = getattr(std, "duration_hours", 1) or 1
+    amount_paid = (
+        std.total_amount
+        if getattr(std, "total_amount", None) is not None
+        else std.min_prepaid_amount
+    )
+    return {
+        "bookingType": "Advance M-Ticket",
+        "bookingId": std.id,
+        "bookingCode": std.booking_code or f"BMS-PV-{std.id.replace('PV-', '')}",
+        "bookingPin": priv.booking_pin if priv else std.id[-6:].upper(),
+        "venueName": std.location_name,
+        "venueAddress": loc.address if loc else std.zone_label,
+        "neighborhood": loc.neighborhood if loc else "Kolkata",
+        "zoneLabel": std.zone_label,
+        "slotId": std.slot_id,
+        "driverName": holder.full_name if holder else "ParkView Driver",
+        "driverContact": holder.identifier if holder else "",
+        "vehicleNumber": std.vehicle_number or (priv.vehicle_reg if priv else "WB-02-AK-9142"),
+        "vehicleType": priv.vehicle_type if priv else "Cars / Standard",
+        "bookingDate": std.booking_date or "Today, 28 Nov",
+        "timeSlot": std.time_slot or f"06:00 PM – {duration_hrs} hrs",
+        "durationHours": duration_hrs,
+        "amountPaid": amount_paid,
+        "overtimeRate": std.rate_per_hour,
+        "paymentMethod": std.payment_method.upper(),
+        "nonCancellable": True,
+        "status": "checked_in" if std.phase == "active" else std.phase,
+        "entryTimestamp": std.arrived_at_ms,
+        "qrPayload": std.qr_payload
+        or (priv.qr_payload if priv else f"PARKVIEW:MTICKET:{std.id}:{std.location_id}:{std.slot_id}"),
+    }
+
+
+async def _build_private_venue_pass(
+    session: AsyncSession,
+    booking: PrivateBookingModel,
+    prop: Optional[PrivatePropertyModel] = None,
+    entry_ts: Optional[int] = None,
+) -> Dict[str, Any]:
+    if prop is None:
+        prop = await session.get(PrivatePropertyModel, booking.property_id)
+    holder = await session.get(UserModel, booking.customer_user_id)
+    duration_hrs = max(1, round((booking.end_time_ms - booking.start_time_ms) / 3600_000))
+    return {
+        "bookingType": "Private Partner Booking",
+        "bookingId": booking.id,
+        "bookingCode": prop.property_code if prop and prop.property_code else booking.id,
+        "bookingPin": booking.booking_pin,
+        "venueName": prop.property_name if prop else "ParkView Private Garage",
+        "venueAddress": prop.full_address if prop else "",
+        "neighborhood": prop.neighborhood if prop else "Kolkata",
+        "zoneLabel": prop.property_type if prop else "Private Bay",
+        "slotId": booking.slot_id,
+        "driverName": holder.full_name if holder else "ParkView Driver",
+        "driverContact": holder.identifier if holder else "",
+        "vehicleNumber": booking.vehicle_reg,
+        "vehicleType": booking.vehicle_type,
+        "bookingDate": "Active Window",
+        "timeSlot": f"{booking.booking_mode.capitalize()} Pass ({duration_hrs} hrs)",
+        "durationHours": duration_hrs,
+        "amountPaid": booking.amount_paid,
+        "overtimeRate": prop.hourly_rate if prop else 50,
+        "paymentMethod": booking.payment_status.upper(),
+        "nonCancellable": False,
+        "status": booking.status,
+        "entryTimestamp": entry_ts,
+        "qrPayload": booking.qr_payload,
+    }
+
+
 @router.get("/api/v1/bookings/{booking_id}/qr")
 async def get_standard_booking_qr(
     booking_id: str,
@@ -316,40 +393,43 @@ async def get_standard_booking_qr(
             )
             .order_by(PrivateBookingModel.created_at_ms.desc())
         )
-        qr_payload = (
-            priv.qr_payload
-            if priv
-            else f"PARKVIEW:HOLD:{std.id}:{std.location_id}:{std.slot_id}"
-        )
+        venue_pass = await _build_standard_venue_pass(session, std, priv)
+        qr_payload = venue_pass["qrPayload"]
         return {
             "bookingId": std.id,
             "privateBookingId": priv.id if priv else None,
             "locationId": std.location_id,
             "locationName": std.location_name,
             "slotId": std.slot_id,
-            "bookingPin": priv.booking_pin if priv else std.id[-6:].upper(),
+            "bookingPin": venue_pass["bookingPin"],
+            "bookingCode": venue_pass["bookingCode"],
             "qrPayload": qr_payload,
             "qrImageDataUrl": generate_qr_data_url(qr_payload),
+            "venuePass": venue_pass,
         }
 
     # Fallback: booking_id might be a PrivateBookingModel id directly
     priv_direct = await session.get(PrivateBookingModel, booking_id)
     if priv_direct:
+        venue_pass = await _build_private_venue_pass(session, priv_direct)
         return {
             "bookingId": priv_direct.id,
             "privateBookingId": priv_direct.id,
             "locationId": priv_direct.location_id,
             "slotId": priv_direct.slot_id,
             "bookingPin": priv_direct.booking_pin,
+            "bookingCode": venue_pass["bookingCode"],
             "qrPayload": priv_direct.qr_payload,
             "qrImageDataUrl": generate_qr_data_url(priv_direct.qr_payload),
+            "venuePass": venue_pass,
         }
 
     # Fallback for client-only demo holds before backend sync
-    qr_payload = f"PARKVIEW:HOLD:{booking_id}"
+    qr_payload = f"PARKVIEW:MTICKET:{booking_id}"
     return {
         "bookingId": booking_id,
         "bookingPin": booking_id[-6:].upper(),
+        "bookingCode": f"BMS-PV-{booking_id.replace('PV-', '')}",
         "qrPayload": qr_payload,
         "qrImageDataUrl": generate_qr_data_url(qr_payload),
     }
@@ -460,13 +540,11 @@ async def log_parking_entry(
     }
 
 
-@router.post("/api/parking-sessions/scan-qr")
-async def scan_entry_qr(
+async def _resolve_and_scan_qr(
+    session: AsyncSession,
+    *,
     payload: QrScanRequest,
-    user: Dict[str, Any] = Depends(
-        require_roles("PARKING_ATTENDANT", "OPERATIONS_MANAGER")
-    ),
-    session: AsyncSession = Depends(get_db_session),
+    actor: Dict[str, Any],
 ) -> Dict[str, Any]:
     decoded_payload = (payload.qr_payload or "").strip()
     if not decoded_payload and payload.qr_image_b64:
@@ -478,14 +556,14 @@ async def scan_entry_qr(
             detail="Could not decode a valid ParkView QR code. Hold QR steady or paste token.",
         )
 
-    # Match PrivateBookingModel by full qr_payload, booking_id, or PIN inside payload
+    # 1. Match PrivateBookingModel by qr_payload, PVB- id, or PIN
     booking = await session.scalar(
         select(PrivateBookingModel).where(
             PrivateBookingModel.qr_payload == decoded_payload
         )
     )
+    parts = [p.strip() for p in decoded_payload.replace("|", ":").split(":") if p.strip()]
     if not booking:
-        parts = [p.strip() for p in decoded_payload.replace("|", ":").split(":") if p.strip()]
         candidate_id = next((p for p in parts if p.startswith("PVB-")), None)
         candidate_pin = parts[-1] if parts else decoded_payload
         if candidate_id:
@@ -499,63 +577,121 @@ async def scan_entry_qr(
                 stmt = stmt.where(PrivateBookingModel.property_id == payload.property_id)
             booking = await session.scalar(stmt.order_by(PrivateBookingModel.created_at_ms.desc()))
 
-    if not booking:
-        # Also allow standard BookingModel QR (`PARKVIEW:HOLD:<id>:...`)
-        parts = decoded_payload.split(":")
-        if len(parts) >= 3 and parts[1] == "HOLD":
-            std = await session.get(BookingModel, parts[2])
-            if std:
-                return {
-                    "verified": True,
-                    "checkedIn": False,
-                    "decodedPayload": decoded_payload,
-                    "standardBooking": std.to_dict(),
-                    "message": f"Verified standard bay hold {std.slot_id} at {std.location_name}.",
-                }
+    if booking:
+        if booking.status == "cancelled":
+            raise HTTPException(status_code=409, detail="This booking was cancelled and cannot enter.")
+        prop = await session.get(PrivatePropertyModel, booking.property_id)
+        target_prop_id = payload.property_id or booking.property_id
+
+        if not payload.check_in or booking.status == "checked_in":
+            venue_pass = await _build_private_venue_pass(session, booking, prop)
+            return {
+                "verified": True,
+                "checkedIn": booking.status == "checked_in",
+                "decodedPayload": decoded_payload,
+                "booking": booking.to_dict(),
+                "property": prop.to_dict() if prop else None,
+                "venuePass": venue_pass,
+                "message": f"Verified {venue_pass['vehicleNumber']} • Bay {venue_pass['slotId']} at {venue_pass['venueName']}.",
+            }
+
+        session_row = await PrivateNetworkService.record_entry(
+            session,
+            payload=ParkingSessionEntryRequest(
+                property_id=target_prop_id,
+                booking_id=booking.id,
+                slot_id=booking.slot_id,
+                booking_pin=booking.booking_pin,
+                qr_payload=decoded_payload,
+                vehicle_reg=(payload.vehicle_reg or booking.vehicle_reg).strip().upper(),
+                notes=payload.notes or f"QR scanned & verified ({decoded_payload})",
+            ),
+            attendant=actor,
+        )
+        await session.refresh(booking)
+        venue_pass = await _build_private_venue_pass(
+            session, booking, prop, entry_ts=session_row.get("entryTime")
+        )
+        return {
+            "verified": True,
+            "checkedIn": True,
+            "decodedPayload": decoded_payload,
+            "booking": booking.to_dict(),
+            "property": prop.to_dict() if prop else None,
+            "session": session_row,
+            "venuePass": venue_pass,
+            "message": f"QR Verified! Vehicle {booking.vehicle_reg} checked into Bay {booking.slot_id}.",
+        }
+
+    # 2. Match Advance / Standard BookingModel (`PARKVIEW:MTICKET:<id>:...`, `BMS-PV-...`, or `PARKVIEW:HOLD:<id>`)
+    std = await session.scalar(
+        select(BookingModel).where(
+            (BookingModel.qr_payload == decoded_payload)
+            | (BookingModel.booking_code == decoded_payload)
+            | (BookingModel.id == decoded_payload)
+        )
+    )
+    if not std:
+        std_id = next((p for p in parts if p.startswith("PV-")), None)
+        bms_code = next((p for p in parts if p.startswith("BMS-PV-")), None)
+        if std_id:
+            std = await session.get(BookingModel, std_id)
+        if not std and bms_code:
+            std = await session.scalar(
+                select(BookingModel).where(BookingModel.booking_code == bms_code)
+            )
+    if not std and len(parts) >= 3 and parts[1] in ("HOLD", "MTICKET"):
+        std = await session.get(BookingModel, parts[2])
+
+    if not std:
         raise HTTPException(
             status_code=404,
             detail=f"No active parking booking found for QR payload '{decoded_payload}'.",
         )
+    if std.phase == "expired":
+        raise HTTPException(status_code=409, detail="This advance booking pass has expired.")
 
-    if booking.status == "cancelled":
-        raise HTTPException(status_code=409, detail="This booking was cancelled and cannot enter.")
+    checked_in = std.phase == "active"
+    if payload.check_in and std.phase == "holding":
+        updated = await BookingService.mark_arrived(
+            session, booking_id=std.id, holder_id=std.holder_id
+        )
+        await session.refresh(std)
+        checked_in = updated.get("phase") == "active"
 
-    prop = await session.get(PrivatePropertyModel, booking.property_id)
-    target_prop_id = payload.property_id or booking.property_id
-
-    if not payload.check_in or booking.status == "checked_in":
-        return {
-            "verified": True,
-            "checkedIn": booking.status == "checked_in",
-            "decodedPayload": decoded_payload,
-            "booking": booking.to_dict(),
-            "property": prop.to_dict() if prop else None,
-            "message": "Booking QR verified.",
-        }
-
-    session_row = await PrivateNetworkService.record_entry(
-        session,
-        payload=ParkingSessionEntryRequest(
-            property_id=target_prop_id,
-            booking_id=booking.id,
-            slot_id=booking.slot_id,
-            booking_pin=booking.booking_pin,
-            qr_payload=decoded_payload,
-            vehicle_reg=(payload.vehicle_reg or booking.vehicle_reg).strip().upper(),
-            notes=payload.notes or f"QR scanned & verified ({decoded_payload})",
-        ),
-        attendant=user,
-    )
-    await session.refresh(booking)
+    venue_pass = await _build_standard_venue_pass(session, std)
     return {
         "verified": True,
-        "checkedIn": True,
+        "checkedIn": checked_in,
         "decodedPayload": decoded_payload,
-        "booking": booking.to_dict(),
-        "property": prop.to_dict() if prop else None,
-        "session": session_row,
-        "message": f"QR Verified! Vehicle {booking.vehicle_reg} checked into Bay {booking.slot_id}.",
+        "standardBooking": std.to_dict(),
+        "venuePass": venue_pass,
+        "message": (
+            f"Advance M-Ticket Verified! {venue_pass['vehicleNumber']} checked into Bay {std.slot_id} at {std.location_name}."
+            if checked_in
+            else f"Verified Advance M-Ticket ({venue_pass['bookingCode']}) for Bay {std.slot_id}."
+        ),
     }
+
+
+@router.post("/api/parking-sessions/scan-qr")
+async def scan_entry_qr(
+    payload: QrScanRequest,
+    user: Dict[str, Any] = Depends(
+        require_roles("PARKING_ATTENDANT", "OPERATIONS_MANAGER")
+    ),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return await _resolve_and_scan_qr(session, payload=payload, actor=user)
+
+
+@router.post("/api/v1/bookings/scan-qr")
+async def scan_venue_booking_qr(
+    payload: QrScanRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return await _resolve_and_scan_qr(session, payload=payload, actor=user)
 
 
 @router.post("/api/parking-sessions/exit")

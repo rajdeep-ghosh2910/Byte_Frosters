@@ -19,6 +19,7 @@ import { getAuthToken, parkViewApi, setAuthToken } from '../../lib/api';
 import {
   ParkingSessionItem,
   PrivatePropertyItem,
+  VenuePassDetails,
   privateNetworkApi,
 } from '../../lib/privateApi';
 import { useParkViewStore } from '../../store/useParkViewStore';
@@ -50,6 +51,7 @@ export const AttendantDashboardPage: React.FC = () => {
   const [slotId, setSlotId] = useState('');
   const [entryNotes, setEntryNotes] = useState('');
   const [qrResultMsg, setQrResultMsg] = useState<string | null>(null);
+  const [scannedVenuePass, setScannedVenuePass] = useState<VenuePassDetails | null>(null);
   const [scanningQr, setScanningQr] = useState(false);
   const qrFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -140,8 +142,9 @@ export const AttendantDashboardPage: React.FC = () => {
   const handleScanQrTokenOrImage = async (opts: { qr_payload?: string; qr_image_b64?: string }) => {
     setScanningQr(true);
     setQrResultMsg(null);
+    setScannedVenuePass(null);
     try {
-      const res = await privateNetworkApi.scanGateQr({
+      const res = await privateNetworkApi.verifyVenueQr({
         property_id: selectedPropId || undefined,
         qr_payload: opts.qr_payload,
         qr_image_b64: opts.qr_image_b64,
@@ -149,7 +152,11 @@ export const AttendantDashboardPage: React.FC = () => {
         check_in: true,
       });
       setQrResultMsg(res.message);
-      if (res.booking) {
+      if (res.venuePass) {
+        setScannedVenuePass(res.venuePass);
+        setBookingPin(res.venuePass.bookingPin);
+        setVehicleReg(res.venuePass.vehicleNumber);
+      } else if (res.booking) {
         setBookingPin(res.booking.bookingPin);
         setVehicleReg(res.booking.vehicleReg);
       }
@@ -379,9 +386,53 @@ export const AttendantDashboardPage: React.FC = () => {
             </div>
 
             {qrResultMsg && (
-              <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
-                <CheckCircle2 className="mr-1.5 inline h-4 w-4 text-emerald-700" />
-                {qrResultMsg}
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs text-emerald-900 dark:text-emerald-200 space-y-2.5">
+                <p className="font-semibold">
+                  <CheckCircle2 className="mr-1.5 inline h-4 w-4 text-emerald-700" />
+                  {qrResultMsg}
+                </p>
+                {scannedVenuePass && (
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 p-3 space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/8 dark:border-white/10 pb-2">
+                      <span className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                        {scannedVenuePass.bookingType} • {scannedVenuePass.bookingCode}
+                      </span>
+                      <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 font-bold uppercase text-white">
+                        {scannedVenuePass.status}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-slate-700 dark:text-slate-300">
+                      <div>
+                        <span className="text-[#717889]">Venue &amp; Zone:</span>
+                        <p className="font-bold">{scannedVenuePass.venueName} ({scannedVenuePass.zoneLabel})</p>
+                      </div>
+                      <div>
+                        <span className="text-[#717889]">Reserved Bay / PIN:</span>
+                        <p className="font-mono-tabular font-bold">Bay {scannedVenuePass.slotId} • PIN {scannedVenuePass.bookingPin}</p>
+                      </div>
+                      <div>
+                        <span className="text-[#717889]">Driver &amp; Vehicle:</span>
+                        <p className="font-bold">{scannedVenuePass.driverName} • <span className="font-mono-tabular">{scannedVenuePass.vehicleNumber}</span></p>
+                      </div>
+                      <div>
+                        <span className="text-[#717889]">Date &amp; Slot:</span>
+                        <p className="font-bold">{scannedVenuePass.bookingDate} • {scannedVenuePass.timeSlot}</p>
+                      </div>
+                      <div>
+                        <span className="text-[#717889]">Prepaid / Rate:</span>
+                        <p className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
+                          ₹{scannedVenuePass.amountPaid} ({scannedVenuePass.durationHours}h) • OT ₹{scannedVenuePass.overtimeRate}/hr
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-[#717889]">Payment &amp; Policy:</span>
+                        <p className="font-bold">
+                          {scannedVenuePass.paymentMethod} • {scannedVenuePass.nonCancellable ? 'Non-Cancellable' : 'Standard'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

@@ -207,6 +207,13 @@ class BookingModel(Base):
     rate_per_hour: Mapped[int] = mapped_column(Integer)
     min_prepaid_amount: Mapped[int] = mapped_column(Integer)
     payment_method: Mapped[str] = mapped_column(String(16), default="upi")
+    booking_code: Mapped[Optional[str]] = mapped_column(String(48), nullable=True, index=True)
+    booking_date: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    time_slot: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    duration_hours: Mapped[int] = mapped_column(Integer, default=1)
+    vehicle_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    total_amount: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    qr_payload: Mapped[Optional[str]] = mapped_column(String(240), nullable=True, index=True)
     phase: Mapped[str] = mapped_column(String(24), index=True)  # payment|holding|expired|active|completed
     created_at_ms: Mapped[int] = mapped_column(BigInteger)
     hold_expires_at_ms: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -227,6 +234,13 @@ class BookingModel(Base):
             "ratePerHour": self.rate_per_hour,
             "minPrepaidAmount": self.min_prepaid_amount,
             "paymentMethod": self.payment_method,
+            "bookingCode": self.booking_code,
+            "bookingDate": self.booking_date,
+            "timeSlot": self.time_slot,
+            "durationHours": self.duration_hours,
+            "vehicleNumber": self.vehicle_number,
+            "totalAmount": self.total_amount if self.total_amount is not None else self.min_prepaid_amount,
+            "qrPayload": self.qr_payload,
             "phase": self.phase,
             "createdAt": self.created_at_ms,
             "holdExpiresAt": self.hold_expires_at_ms,

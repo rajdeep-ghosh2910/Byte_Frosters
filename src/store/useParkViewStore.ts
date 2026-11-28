@@ -615,10 +615,33 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
           location_id: activeBooking.locationId,
           zone_id: activeBooking.zoneId,
           slot_id: activeBooking.slotId,
-          payment_method: method === 'wallet' ? 'upi' : method,
+          payment_method: method,
           hold_speed_multiplier: holdSpeedMultiplier,
           lock_id: activeCheckoutLock?.lockId,
+          booking_date: advanceDetails?.bookingDate,
+          time_slot: advanceDetails?.timeSlot,
+          duration_hours: advanceDetails?.durationHours,
+          vehicle_number: advanceDetails?.vehicleNumber,
+          total_amount: advanceDetails?.totalAmount,
         });
+        const mergedBooking: ActiveBooking = {
+          ...res.booking,
+          bookingCode:
+            res.booking.bookingCode ??
+            `BMS-PV-${res.booking.id.replace('PV-', '')}`,
+          bookingDate:
+            advanceDetails?.bookingDate ?? res.booking.bookingDate ?? 'Today, 28 Nov',
+          timeSlot:
+            advanceDetails?.timeSlot ?? res.booking.timeSlot ?? '06:00 PM – 2 hrs',
+          durationHours:
+            advanceDetails?.durationHours ?? res.booking.durationHours ?? 2,
+          vehicleNumber:
+            advanceDetails?.vehicleNumber ?? res.booking.vehicleNumber ?? 'WB-02-AK-9142',
+          totalAmount:
+            advanceDetails?.totalAmount ??
+            res.booking.totalAmount ??
+            res.booking.minPrepaidAmount,
+        };
         // If this location belongs to ParkView Private Parking Network, also sync a PrivateBooking record (PIN/QR + Partner watch)
         const bookedLoc = locations.find((l) => l.id === activeBooking.locationId);
         if (bookedLoc?.category === 'PRIVATE_PROPERTY') {
@@ -629,14 +652,15 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
             );
             if (matchProp) {
               const nowMs = Date.now();
+              const hrs = advanceDetails?.durationHours ?? 2;
               await privateNetworkApi.createPrivateBooking({
                 property_id: matchProp.id,
                 slot_id: activeBooking.slotId,
-                vehicle_reg: 'WB-02-PV-2026',
+                vehicle_reg: advanceDetails?.vehicleNumber || 'WB-02-AK-9142',
                 vehicle_type: 'Cars',
                 booking_mode: 'hourly',
                 start_time_ms: nowMs + 60_000,
-                end_time_ms: nowMs + 60 * 60 * 1000,
+                end_time_ms: nowMs + hrs * 60 * 60 * 1000,
               });
             }
           } catch {
@@ -645,21 +669,19 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
         }
         set({
           activeCheckoutLock: null,
-          activeBooking: res.booking,
+          activeBooking: mergedBooking,
           locations: patchSlotInLocations(
             locations,
-            res.booking.locationId,
-            res.booking.zoneId,
-            res.booking.slotId,
+            mergedBooking.locationId,
+            mergedBooking.zoneId,
+            mergedBooking.slotId,
             'held',
-            res.booking.holdExpiresAt
+            mergedBooking.holdExpiresAt
           ),
         });
         pushToast({
-          title: `Slot ${res.booking.slotId} locked via backend`,
-          description: `Arrive within ${
-            holdSpeedMultiplier === 30 ? '30s (demo)' : '15:00'
-          } to check in.`,
+          title: `Advance Booking Confirmed • Bay ${mergedBooking.slotId}`,
+          description: `M-Ticket & Entry QR generated (${mergedBooking.bookingCode}).`,
           tone: 'success',
         });
         return;

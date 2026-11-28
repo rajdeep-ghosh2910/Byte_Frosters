@@ -235,9 +235,14 @@ export const parkViewApi = {
     location_id: string;
     zone_id: string;
     slot_id: string;
-    payment_method: 'upi' | 'card';
+    payment_method: 'upi' | 'card' | 'wallet';
     hold_speed_multiplier: 1 | 30;
     lock_id?: string;
+    booking_date?: string;
+    time_slot?: string;
+    duration_hours?: number;
+    vehicle_number?: string;
+    total_amount?: number;
   }) =>
     apiFetch<{ booking: ActiveBooking & { lockId?: string }; lock: SlotLockRecord }>(
       '/api/v1/bookings',

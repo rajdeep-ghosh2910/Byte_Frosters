@@ -94,9 +94,14 @@ class CreateBookingRequest(BaseModel):
     location_id: str
     zone_id: str
     slot_id: str
-    payment_method: Literal["upi", "card"] = "upi"
+    payment_method: Literal["upi", "card", "wallet"] = "upi"
     hold_speed_multiplier: Literal[1, 30] = 1
     lock_id: Optional[str] = None
+    booking_date: Optional[str] = None
+    time_slot: Optional[str] = None
+    duration_hours: Optional[int] = Field(default=None, ge=1, le=24)
+    vehicle_number: Optional[str] = None
+    total_amount: Optional[int] = Field(default=None, ge=0, le=500000)
 
 
 class CreateOrganizerEventRequest(BaseModel):

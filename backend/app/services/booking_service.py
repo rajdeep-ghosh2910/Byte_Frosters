@@ -241,6 +241,11 @@ class BookingService:
         payment_method: str,
         hold_speed_multiplier: int = 1,
         lock_id: Optional[str] = None,
+        booking_date: Optional[str] = None,
+        time_slot: Optional[str] = None,
+        duration_hours: Optional[int] = None,
+        vehicle_number: Optional[str] = None,
+        total_amount: Optional[int] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         location, zone, slot = await cls._get_validated_entities(
             session,
@@ -306,8 +311,15 @@ class BookingService:
         slot.version += 1
 
         rate = slot.price_per_hour or location.price_per_hour
-        min_prepaid = rate * location.min_hours
+        duration = duration_hours or location.min_hours
+        computed_total = total_amount if total_amount is not None else rate * duration
+        min_prepaid = computed_total
         booking_id = f"PV-{uuid.uuid4().hex[:6].upper()}"
+        booking_code = f"BMS-PV-{booking_id.replace('PV-', '')}"
+        norm_vehicle = (vehicle_number or "WB-02-AK-9142").strip().upper()
+        qr_payload = (
+            f"PARKVIEW:MTICKET:{booking_id}:{booking_code}:{location.id}:{slot_id}:{norm_vehicle}"
+        )
 
         booking_row = BookingModel(
             id=booking_id,
@@ -321,6 +333,13 @@ class BookingService:
             rate_per_hour=rate,
             min_prepaid_amount=min_prepaid,
             payment_method=payment_method,
+            booking_code=booking_code,
+            booking_date=booking_date or "Today, 28 Nov",
+            time_slot=time_slot or f"06:00 PM – {duration} hrs",
+            duration_hours=duration,
+            vehicle_number=norm_vehicle,
+            total_amount=computed_total,
+            qr_payload=qr_payload,
             phase="holding",
             created_at_ms=now_ms,
             hold_expires_at_ms=lock_rec["expiresAt"],

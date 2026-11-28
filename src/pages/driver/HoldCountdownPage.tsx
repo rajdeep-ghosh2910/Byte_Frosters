@@ -50,8 +50,18 @@ export const HoldCountdownPage: React.FC = () => {
   const bookedLoc = locations.find((l) => l.id === activeBooking?.locationId);
 
   useEffect(() => {
-    if (!activeBooking || activeBooking.phase !== 'holding') return;
+    if (
+      !activeBooking ||
+      (activeBooking.phase !== 'holding' && activeBooking.phase !== 'confirmed')
+    ) {
+      return;
+    }
     let cancelled = false;
+    const fallbackCode =
+      activeBooking.bookingCode ?? `BMS-PV-${activeBooking.id.replace('PV-', '')}`;
+    const fallbackVeh = activeBooking.vehicleNumber ?? 'WB-02-AK-9142';
+    const fallbackPayload = `PARKVIEW:MTICKET:${activeBooking.id}:${fallbackCode}:${activeBooking.locationId}:${activeBooking.slotId}:${fallbackVeh}`;
+
     void privateNetworkApi
       .getStandardBookingQr(activeBooking.id)
       .then((res) => {
@@ -63,11 +73,31 @@ export const HoldCountdownPage: React.FC = () => {
           });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        void privateNetworkApi
+          .getQrGenerate(fallbackPayload)
+          .then((gen) => {
+            if (!cancelled) {
+              setEntryQr({
+                qrPayload: gen.payload,
+                bookingPin: activeBooking.id.slice(-6).toUpperCase(),
+                qrImageDataUrl: gen.qrImageDataUrl,
+              });
+            }
+          })
+          .catch(() => {});
+      });
     return () => {
       cancelled = true;
     };
-  }, [activeBooking?.id, activeBooking?.phase]);
+  }, [
+    activeBooking?.id,
+    activeBooking?.phase,
+    activeBooking?.bookingCode,
+    activeBooking?.locationId,
+    activeBooking?.slotId,
+    activeBooking?.vehicleNumber,
+  ]);
 
   if (!activeBooking) {
     return (

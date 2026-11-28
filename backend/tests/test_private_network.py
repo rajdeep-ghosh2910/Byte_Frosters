@@ -247,6 +247,64 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
     assert exit_resp.status_code == 200
     assert exit_resp.json()["session"]["status"] == "completed"
 
+    # 7b. Advance M-Ticket Booking (Aditya's flow): QR generation & full venue scan details
+    locs = client.get("/api/v1/locations").json()["locations"]
+    quest = next(loc for loc in locs if loc["id"] == "quest-mall")
+    quest_zone = quest["zones"][0]
+    quest_slot = next(s for s in quest_zone["slots"] if s["status"] == "available")
+
+    adv_resp = client.post(
+        "/api/v1/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "location_id": "quest-mall",
+            "zone_id": quest_zone["id"],
+            "slot_id": quest_slot["id"],
+            "payment_method": "wallet",
+            "booking_date": "2026-11-28",
+            "time_slot": "04:00 PM",
+            "duration_hours": 3,
+            "vehicle_number": "WB 02 XY 9090",
+            "total_amount": 180,
+        },
+    )
+    assert adv_resp.status_code == 200, adv_resp.text
+    adv_booking = adv_resp.json()["booking"]
+    assert adv_booking["bookingCode"].startswith("BMS-PV-")
+    assert adv_booking["vehicleNumber"] == "WB 02 XY 9090"
+    assert adv_booking["durationHours"] == 3
+    assert adv_booking["totalAmount"] == 180
+
+    adv_qr_resp = client.get(
+        f"/api/v1/bookings/{adv_booking['id']}/qr",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert adv_qr_resp.status_code == 200, adv_qr_resp.text
+    adv_qr_data = adv_qr_resp.json()
+    assert adv_qr_data["qrImageDataUrl"].startswith("data:image/png;base64,")
+    assert adv_qr_data["venuePass"]["bookingType"] == "Advance M-Ticket"
+
+    adv_scan_resp = client.post(
+        "/api/v1/bookings/scan-qr",
+        headers={"Authorization": f"Bearer {att_token}"},
+        json={"qr_image_b64": adv_qr_data["qrImageDataUrl"], "check_in": True},
+    )
+    assert adv_scan_resp.status_code == 200, adv_scan_resp.text
+    scan_json = adv_scan_resp.json()
+    assert scan_json["verified"] is True
+    assert scan_json["checkedIn"] is True
+    venue_pass = scan_json["venuePass"]
+    assert venue_pass["bookingType"] == "Advance M-Ticket"
+    assert venue_pass["bookingCode"] == adv_booking["bookingCode"]
+    assert venue_pass["vehicleNumber"] == "WB 02 XY 9090"
+    assert venue_pass["durationHours"] == 3
+    assert venue_pass["amountPaid"] == 180
+    assert venue_pass["bookingDate"] == "2026-11-28"
+    assert venue_pass["timeSlot"] == "04:00 PM"
+    assert venue_pass["overtimeRate"] == quest["pricePerHour"]
+    assert venue_pass["nonCancellable"] is True
+    assert venue_pass["status"] == "checked_in"
+
     # 8. AutoCare booking & status update (revenue recorded separately)
     ac_services = client.get("/api/autocare/services").json()["services"]
     ac_book = client.post(
