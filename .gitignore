@@ -47,3 +47,24 @@ backend/.venv/
 backend/parkview.db*
 **/__pycache__/
 .pytest_cache/
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# ML datasets and generated training images
+backend/dataset/
+backend/training_data/
+backend/training_frames/
+backend/video_dataset/
+
+# Large sample video and obsolete model
+backend/parking_sample.webm
+backend/parking_classifier.pth
+
+# Temporary inspection image
+backend/sample_slot.jpg
+
+backend/venv/

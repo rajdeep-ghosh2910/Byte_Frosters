@@ -34,6 +34,15 @@ export const MallCamerasPage: React.FC = () => {
   const [camName, setCamName] = useState('CAM-04 • B2 West Pillar');
   const [zoneLabel, setZoneLabel] = useState('Level B2 — Cineplex & Dining');
   const [rtspUrl, setRtspUrl] = useState('rtsp://192.168.14.115:554/stream1');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+
+const [prediction, setPrediction] = useState<{
+  prediction?: string;
+  confidence?: number;
+  error?: string;
+} | null>(null);
+
+const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   const activeCam =
     mallCameras.find((c) => c.id === selectedCamId) ?? mallCameras[0];
@@ -50,6 +59,44 @@ export const MallCamerasPage: React.FC = () => {
     });
     setShowAdd(false);
   };
+  const handleAnalyzeImage = async () => {
+  if (!selectedFile) {
+    alert('Please select a parking image first.');
+    return;
+  }
+
+  setIsAnalyzing(true);
+  setPrediction(null);
+
+  try {
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+
+    const response = await fetch(
+      'http://127.0.0.1:8000/predict',
+      {
+        method: 'POST',
+        body: formData,
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.detail || 'Prediction failed');
+    }
+
+    setPrediction(data);
+  } catch (error) {
+    setPrediction({
+      error: error instanceof Error
+        ? error.message
+        : 'Could not connect to AI server',
+    });
+  } finally {
+    setIsAnalyzing(false);
+  }
+};
 
   const toggleMappedBox = (box: HudBox) => {
     setBoxes((prev) =>
@@ -181,7 +228,53 @@ export const MallCamerasPage: React.FC = () => {
               );
             })}
           </div>
+<div className="mb-5 rounded-2xl border border-blue-200 bg-white p-5">
+  <h2 className="text-lg font-bold text-[#111318]">
+    ParkView AI Detection
+  </h2>
 
+  <p className="mt-1 text-xs text-[#717889]">
+    Upload a parking-slot image for AI occupancy detection.
+  </p>
+
+  <input
+    type="file"
+    accept="image/*"
+    onChange={(e) => {
+      setSelectedFile(e.target.files?.[0] ?? null);
+      setPrediction(null);
+    }}
+    className="mt-4 block w-full text-sm"
+  />
+
+  <button
+    type="button"
+    onClick={handleAnalyzeImage}
+    disabled={!selectedFile || isAnalyzing}
+    className="mt-4 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+  >
+    {isAnalyzing ? 'Analyzing...' : 'Analyze Parking Image'}
+  </button>
+
+  {prediction && (
+    <div className="mt-4 rounded-xl bg-[#F6F5F1] p-4">
+      {prediction.error ? (
+        <p className="text-sm font-semibold text-red-600">
+          {prediction.error}
+        </p>
+      ) : (
+        <>
+          <p className="text-sm font-bold text-[#111318]">
+            Prediction: {prediction.prediction}
+          </p>
+          <p className="mt-1 text-sm text-[#4B5262]">
+            Confidence: {prediction.confidence}%
+          </p>
+        </>
+      )}
+    </div>
+  )}
+</div>
           {/* Neo-Brutalist HUD Feed Viewer & Slot Mapper */}
           <div className="lg:col-span-8">
             <CameraOverlay

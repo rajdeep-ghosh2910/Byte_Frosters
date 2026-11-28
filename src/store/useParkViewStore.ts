@@ -29,6 +29,23 @@ import {
 import { privateNetworkApi } from '../lib/privateApi';
 import { parkViewWs, SlotWsEvent } from '../lib/ws';
 
+export interface AIParkingSlotPrediction {
+  id: string;
+  status: 'FREE' | 'BUSY' | 'UNCERTAIN';
+  confidence: number;
+}
+
+export interface AIParkingStatusResponse {
+  source: string;
+  frame_number: number;
+  video_time_seconds: number;
+  total_slots: number;
+  free_slots: number;
+  busy_slots: number;
+  uncertain_slots: number;
+  slots: AIParkingSlotPrediction[];
+}
+
 interface ParkViewState {
   // Theme (Light / Night Mode)
   theme: 'light' | 'dark';
@@ -128,6 +145,13 @@ interface ParkViewState {
   mallCameras: MallCamera[];
   addMallCamera: (cam: Omit<MallCamera, 'id' | 'lastPing' | 'detectedCars'>) => void;
   updateMallPricing: (locationId: string, pricePerHour: number, peakMultiplier: number) => void;
+
+  // AI Backend Predictions
+  aiParkingStatus: AIParkingStatusResponse | null;
+  aiConnectionStatus: 'connected' | 'disconnected' | 'error';
+  aiLastUpdated: number | null;
+  setAiParkingStatus: (data: AIParkingStatusResponse) => void;
+  setAiConnectionStatus: (status: 'connected' | 'disconnected' | 'error') => void;
 
   // Government Operations (Driver-only visibility rule)
   trafficCams: TrafficSignalCam[];
@@ -1177,6 +1201,17 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       tone: 'success',
     });
   },
+
+  aiParkingStatus: null,
+  aiConnectionStatus: 'disconnected',
+  aiLastUpdated: null,
+  setAiParkingStatus: (data) =>
+    set({
+      aiParkingStatus: data,
+      aiConnectionStatus: 'connected',
+      aiLastUpdated: Date.now(),
+    }),
+  setAiConnectionStatus: (status) => set({ aiConnectionStatus: status }),
 
   trafficCams: INITIAL_TRAFFIC_CAMS,
   publishGovtZone: ({
