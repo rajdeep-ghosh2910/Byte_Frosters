@@ -63,7 +63,12 @@ export const GovernmentPortalPage: React.FC = () => {
       capacity,
       pricePerHour: rate,
       openHours: hours,
-      coordinates: activeCam?.coordinates ?? { x: 56, y: 66 },
+      coordinates: activeCam?.coordinates ?? {
+        x: 56,
+        y: 66,
+        lat: 22.5186,
+        lng: 88.3654,
+      },
     });
   };
 

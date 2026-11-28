@@ -31,7 +31,7 @@ export interface TrafficSignalCam {
   status: 'online' | 'maintenance';
   curbCandidateLabel: string;
   estimatedCurbCapacity: number;
-  coordinates: { x: number; y: number };
+  coordinates: { x: number; y: number; lat: number; lng: number };
 }
 
 export interface WalletTransaction {
@@ -127,7 +127,7 @@ export const INITIAL_TRAFFIC_CAMS: TrafficSignalCam[] = [
     status: 'online',
     curbCandidateLabel: 'Allen Park North Curb (110m clear)',
     estimatedCurbCapacity: 16,
-    coordinates: { x: 38, y: 38 },
+    coordinates: { x: 38, y: 38, lat: 22.5527, lng: 88.3526 },
   },
   {
     id: 'ktp-cam-esplanade',
@@ -137,7 +137,7 @@ export const INITIAL_TRAFFIC_CAMS: TrafficSignalCam[] = [
     status: 'online',
     curbCandidateLabel: 'Maidan Edge Strip A (130m clear)',
     estimatedCurbCapacity: 18,
-    coordinates: { x: 26, y: 31 },
+    coordinates: { x: 26, y: 31, lat: 22.5646, lng: 88.3516 },
   },
   {
     id: 'ktp-cam-gariahat',
@@ -147,7 +147,7 @@ export const INITIAL_TRAFFIC_CAMS: TrafficSignalCam[] = [
     status: 'online',
     curbCandidateLabel: 'Ballygunge Market Service Curb (95m clear)',
     estimatedCurbCapacity: 14,
-    coordinates: { x: 56, y: 66 },
+    coordinates: { x: 56, y: 66, lat: 22.5186, lng: 88.3654 },
   },
 ];
 

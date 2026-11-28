@@ -12,6 +12,7 @@ import {
 import { DriverShell } from '../../components/shared/BottomNav';
 import { CountdownRing } from '../../components/shared/CountdownRing';
 import { useParkViewStore } from '../../store/useParkViewStore';
+import { buildGoogleMapsDirectionsUrl } from '../../lib/geo';
 
 /**
  * 3e & 3f. HOLD COUNTDOWN + ACTIVE PARKING SESSION
@@ -24,6 +25,8 @@ import { useParkViewStore } from '../../store/useParkViewStore';
 export const HoldCountdownPage: React.FC = () => {
   const navigate = useNavigate();
   const activeBooking = useParkViewStore((s) => s.activeBooking);
+  const locations = useParkViewStore((s) => s.locations);
+  const userLocation = useParkViewStore((s) => s.userLocation);
   const holdSpeedMultiplier = useParkViewStore((s) => s.holdSpeedMultiplier);
   const markDriverArrived = useParkViewStore((s) => s.markDriverArrived);
   const expireCurrentHold = useParkViewStore((s) => s.expireCurrentHold);
@@ -31,7 +34,6 @@ export const HoldCountdownPage: React.FC = () => {
     (s) => s.completeParkingSession
   );
   const clearActiveBooking = useParkViewStore((s) => s.clearActiveBooking);
-  const pushToast = useParkViewStore((s) => s.pushToast);
 
   const [now, setNow] = useState(Date.now());
   // Simulated demo minutes parked so user can immediately see extra-time billing math
@@ -130,19 +132,18 @@ export const HoldCountdownPage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() =>
-                  pushToast({
-                    title: 'Turn-by-turn directions',
-                    description: `Navigating to ${activeBooking.locationName} (${activeBooking.zoneLabel}).`,
-                    tone: 'info',
-                  })
-                }
+              <a
+                href={buildGoogleMapsDirectionsUrl(
+                  userLocation,
+                  locations.find((l) => l.id === activeBooking.locationId)
+                    ?.coordinates ?? userLocation
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-black/15 bg-white py-3.5 text-sm font-bold text-[#111318] transition hover:bg-[#F6F5F1]"
               >
                 <Navigation className="h-4 w-4 text-[#0D9488]" /> Directions
-              </button>
+              </a>
 
               <button
                 type="button"

@@ -4,14 +4,21 @@ import {
   ArrowLeft,
   ArrowRight,
   Clock,
+  ExternalLink,
   Footprints,
   MapPin,
+  Navigation,
   ShieldCheck,
   Star,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useParkViewStore } from '../../store/useParkViewStore';
+import {
+  buildGoogleMapsDirectionsUrl,
+  formatDistanceKm,
+  haversineKm,
+} from '../../lib/geo';
 
 /**
  * 3b. LOCATION DETAIL
@@ -20,6 +27,7 @@ import { useParkViewStore } from '../../store/useParkViewStore';
 export const LocationDetailPage: React.FC = () => {
   const { locationId } = useParams<{ locationId: string }>();
   const navigate = useNavigate();
+  const userLocation = useParkViewStore((s) => s.userLocation);
   const location = useParkViewStore((s) =>
     s.locations.find((l) => l.id === locationId)
   );
@@ -64,7 +72,9 @@ export const LocationDetailPage: React.FC = () => {
             />
             <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-md">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              {location.rating} • {location.distanceKm} km away
+              {location.rating} •{' '}
+              {formatDistanceKm(haversineKm(userLocation, location.coordinates))}{' '}
+              from you
             </span>
           </div>
 
@@ -150,9 +160,19 @@ export const LocationDetailPage: React.FC = () => {
           </div>
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-[#4B5262]">
-              Pick your exact bay on the interactive top-down map.
-            </p>
+            <a
+              href={buildGoogleMapsDirectionsUrl(
+                userLocation,
+                location.coordinates
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl border border-black/15 bg-white px-4 py-3 text-xs font-bold text-[#111318] transition hover:bg-[#F6F5F1]"
+            >
+              <Navigation className="h-4 w-4 text-[#2563EB]" />
+              Open in Google Maps
+              <ExternalLink className="h-3.5 w-3.5 opacity-60" />
+            </a>
             <button
               type="button"
               onClick={() => navigate(`/driver/location/${location.id}/slots`)}

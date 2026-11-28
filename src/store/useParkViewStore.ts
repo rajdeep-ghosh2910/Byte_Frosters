@@ -32,6 +32,9 @@ interface ParkViewState {
 
   // Driver Discover state
   locations: ParkingLocation[];
+  userLocation: { lat: number; lng: number };
+  locationSource: 'gps' | 'default';
+  setUserLocation: (coords: { lat: number; lng: number }, source: 'gps' | 'default') => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   activeCategory: LocationCategory | 'all';
@@ -92,7 +95,7 @@ interface ParkViewState {
     capacity: number;
     pricePerHour: number;
     openHours: string;
-    coordinates: { x: number; y: number };
+    coordinates: { x: number; y: number; lat: number; lng: number };
   }) => void;
 
   // Toasts
@@ -128,6 +131,10 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     }),
 
   locations: KOLKATA_LOCATIONS.map(recomputeAvailability),
+  userLocation: { lat: 22.5515, lng: 88.3532 },
+  locationSource: 'default',
+  setUserLocation: (userLocation, locationSource) =>
+    set({ userLocation, locationSource }),
   searchQuery: '',
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   activeCategory: 'all',
@@ -410,7 +417,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       totalSpots: 24,
       availableSpots: 24,
       visibleTo: 'all',
-      coordinates: { x: 64, y: 62 },
+      coordinates: { x: 64, y: 62, lat: 22.5419, lng: 88.3672 },
       openHours: time,
       eventDate: `${date} • ${time}`,
       features: ['Pop-up Event Grid', 'Marshals On-Site'],

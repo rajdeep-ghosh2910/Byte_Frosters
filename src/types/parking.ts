@@ -59,9 +59,12 @@ export interface ParkingLocation {
   /** Visible to drivers only for government zones */
   visibleTo: 'drivers_only' | 'all';
   coordinates: {
-    /** Percentage coordinates on the mock Kolkata vector map (0-100) */
+    /** Percentage coordinates on fallback vector map (0-100) */
     x: number;
     y: number;
+    /** Real-world GPS coordinates for Google Maps */
+    lat: number;
+    lng: number;
   };
   openHours: string;
   features: string[];
