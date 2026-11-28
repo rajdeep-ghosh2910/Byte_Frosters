@@ -324,7 +324,18 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
     assert adv_qr_resp.status_code == 200, adv_qr_resp.text
     adv_qr_data = adv_qr_resp.json()
     assert adv_qr_data["qrImageDataUrl"].startswith("data:image/png;base64,")
+    assert adv_qr_data["qrPayload"].startswith(("http://", "https://"))
+    assert f"/pass/{adv_booking['id']}" in adv_qr_data["qrPayload"]
     assert adv_qr_data["venuePass"]["bookingType"] == "Advance M-Ticket"
+
+    # Public phone-scanned pass lookup returns full driver name, venue, spot & ticket details
+    public_pass_resp = client.get(f"/api/v1/bookings/pass/{adv_booking['id']}")
+    assert public_pass_resp.status_code == 200, public_pass_resp.text
+    pub_vp = public_pass_resp.json()["venuePass"]
+    assert pub_vp["driverName"] == "Aarav Sen"
+    assert pub_vp["venueName"] == quest["name"]
+    assert pub_vp["slotId"] == quest_slot["id"]
+    assert pub_vp["vehicleNumber"] == "WB 02 XY 9090"
 
     adv_scan_resp = client.post(
         "/api/v1/bookings/scan-qr",

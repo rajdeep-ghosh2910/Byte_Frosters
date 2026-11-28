@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import base64
-from typing import Optional
+import socket
+from typing import Any, Optional
 
 import cv2
 import numpy as np
@@ -44,6 +45,43 @@ def generate_qr_png_bytes(payload: str, box_size: int = 8) -> bytes:
     if not ok:
         raise ValueError("Failed to encode QR PNG")
     return buf.tobytes()
+
+
+def _detect_lan_ip() -> str:
+    """Detect active LAN IPv4 so phone cameras on Wi-Fi can open scanned QR links."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    finally:
+        s.close()
+    return "127.0.0.1"
+
+
+def resolve_public_base_url(request: Any = None) -> str:
+    """Resolve an HTTP base URL usable by phone cameras scanning the QR code."""
+    if request is not None:
+        raw_host = (
+            request.headers.get("x-forwarded-host")
+            or request.headers.get("host")
+            or ""
+        ).strip()
+        scheme = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+        host_only = raw_host.split(":", 1)[0].lower()
+        if raw_host and host_only not in ("localhost", "127.0.0.1", "0.0.0.0", "testserver"):
+            # If Vite dev port :5173 was forwarded, point phone QR to unified port :8000
+            if raw_host.endswith(":5173"):
+                return f"{scheme}://{host_only}:8000"
+            return f"{scheme}://{raw_host}"
+    return f"http://{_detect_lan_ip()}:8000"
+
+
+def build_pass_url(booking_id: str, request: Any = None) -> str:
+    return f"{resolve_public_base_url(request)}/pass/{booking_id}"
 
 
 def generate_qr_data_url(payload: str, box_size: int = 8) -> str:

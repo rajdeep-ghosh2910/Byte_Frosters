@@ -248,6 +248,7 @@ class BookingService:
         vehicle_number: Optional[str] = None,
         total_amount: Optional[int] = None,
         payment_auth_id: Optional[str] = None,
+        public_base_url: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         location, zone, slot = await cls._get_validated_entities(
             session,
@@ -319,9 +320,12 @@ class BookingService:
         booking_id = f"PV-{uuid.uuid4().hex[:6].upper()}"
         booking_code = f"BMS-PV-{booking_id.replace('PV-', '')}"
         norm_vehicle = (vehicle_number or "WB-02-AK-9142").strip().upper()
-        qr_payload = (
-            f"PARKVIEW:MTICKET:{booking_id}:{booking_code}:{location.id}:{slot_id}:{norm_vehicle}"
-        )
+        if public_base_url:
+            qr_payload = f"{public_base_url.rstrip('/')}/pass/{booking_id}"
+        else:
+            from ..qr_service import build_pass_url
+
+            qr_payload = build_pass_url(booking_id)
 
         if payment_auth_id:
             auth_row = await session.get(PaymentAuthorisationModel, payment_auth_id)

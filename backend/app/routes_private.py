@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import uuid
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,7 @@ from .auth import get_current_user, get_optional_user
 from .db import get_db_session
 from .db_models import BookingModel, ParkingLocationModel, UserModel
 from .qr_service import (
+    build_pass_url,
     decode_qr_image_b64,
     generate_qr_data_url,
     generate_qr_png_bytes,
@@ -216,6 +218,7 @@ async def private_property_availability(
 @router.post("/api/private-parking/bookings")
 async def create_private_booking(
     payload: PrivateBookingCreateRequest,
+    request: Request,
     user: Dict[str, Any] = Depends(
         require_roles("CUSTOMER", "OPERATIONS_MANAGER")
     ),
@@ -224,6 +227,13 @@ async def create_private_booking(
     booking = await PrivateNetworkService.create_private_booking(
         session, payload=payload, customer=user
     )
+    pass_url = build_pass_url(booking["id"], request)
+    priv_row = await session.get(PrivateBookingModel, booking["id"])
+    if priv_row:
+        priv_row.qr_payload = pass_url
+        await session.commit()
+        await session.refresh(priv_row)
+        booking = priv_row.to_dict()
     return {"booking": booking}
 
 
@@ -276,6 +286,7 @@ async def generate_qr_png(payload: str = Query(..., min_length=1, max_length=512
 @router.get("/api/private-parking/bookings/{booking_id}/qr")
 async def get_private_booking_qr(
     booking_id: str,
+    request: Request,
     user: Dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
@@ -288,6 +299,10 @@ async def get_private_booking_qr(
         and canon not in ("SUPER_ADMIN", "OPERATIONS_MANAGER", "PARKING_ATTENDANT", "PROPERTY_OWNER")
     ):
         raise HTTPException(status_code=403, detail="Not authorized to access this booking QR")
+    if not (booking.qr_payload or "").startswith(("http://", "https://")):
+        booking.qr_payload = build_pass_url(booking.id, request)
+        await session.commit()
+        await session.refresh(booking)
     prop = await session.get(PrivatePropertyModel, booking.property_id)
     return {
         "booking": booking.to_dict(),
@@ -375,14 +390,69 @@ async def _build_private_venue_pass(
     }
 
 
+def _mask_contact(contact: str) -> str:
+    val = (contact or "").strip()
+    if len(val) <= 4:
+        return val
+    if "@" in val:
+        local, domain = val.split("@", 1)
+        return f"{local[:2]}***@{domain}"
+    return f"{val[:4]} •••• {val[-4:]}"
+
+
+@router.get("/api/v1/bookings/pass/{lookup_id}")
+async def get_public_scanned_pass(
+    lookup_id: str,
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    """Public pass view opened when scanning the entry QR with any phone camera."""
+    clean_id = lookup_id.strip()
+    std = await session.scalar(
+        select(BookingModel).where(
+            (BookingModel.id == clean_id) | (BookingModel.booking_code == clean_id)
+        )
+    )
+    if std:
+        priv = await session.scalar(
+            select(PrivateBookingModel)
+            .where(
+                PrivateBookingModel.location_id == std.location_id,
+                PrivateBookingModel.slot_id == std.slot_id,
+                PrivateBookingModel.status.in_(("confirmed", "checked_in")),
+            )
+            .order_by(PrivateBookingModel.created_at_ms.desc())
+        )
+        venue_pass = await _build_standard_venue_pass(session, std, priv)
+        venue_pass["driverContact"] = _mask_contact(venue_pass.get("driverContact", ""))
+        return {"venuePass": venue_pass}
+
+    priv_direct = await session.scalar(
+        select(PrivateBookingModel).where(
+            (PrivateBookingModel.id == clean_id)
+            | (PrivateBookingModel.booking_pin == clean_id)
+        )
+    )
+    if priv_direct:
+        venue_pass = await _build_private_venue_pass(session, priv_direct)
+        venue_pass["driverContact"] = _mask_contact(venue_pass.get("driverContact", ""))
+        return {"venuePass": venue_pass}
+
+    raise HTTPException(status_code=404, detail=f"Parking pass '{lookup_id}' not found.")
+
+
 @router.get("/api/v1/bookings/{booking_id}/qr")
 async def get_standard_booking_qr(
     booking_id: str,
+    request: Request,
     user: Dict[str, Any] = Depends(get_optional_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
     std = await session.get(BookingModel, booking_id)
     if std:
+        if not (std.qr_payload or "").startswith(("http://", "https://")):
+            std.qr_payload = build_pass_url(std.id, request)
+            await session.commit()
+            await session.refresh(std)
         # Check if linked PrivateBooking exists for same slot & user
         priv = await session.scalar(
             select(PrivateBookingModel)
@@ -556,19 +626,30 @@ async def _resolve_and_scan_qr(
             detail="Could not decode a valid ParkView QR code. Hold QR steady or paste token.",
         )
 
-    # 1. Match PrivateBookingModel by qr_payload, PVB- id, or PIN
+    url_lookup_id: Optional[str] = None
+    if decoded_payload.startswith(("http://", "https://")):
+        parsed = urlparse(decoded_payload)
+        qs = parse_qs(parsed.query)
+        if qs.get("qr"):
+            decoded_payload = qs["qr"][0].strip()
+        elif "/pass/" in parsed.path:
+            url_lookup_id = parsed.path.rstrip("/").split("/")[-1].strip()
+
+    # 1. Match PrivateBookingModel by qr_payload, url_lookup_id, PVB- id, or PIN
     booking = await session.scalar(
         select(PrivateBookingModel).where(
             PrivateBookingModel.qr_payload == decoded_payload
         )
     )
+    if not booking and url_lookup_id:
+        booking = await session.get(PrivateBookingModel, url_lookup_id)
     parts = [p.strip() for p in decoded_payload.replace("|", ":").split(":") if p.strip()]
     if not booking:
         candidate_id = next((p for p in parts if p.startswith("PVB-")), None)
         candidate_pin = parts[-1] if parts else decoded_payload
         if candidate_id:
             booking = await session.get(PrivateBookingModel, candidate_id)
-        if not booking and candidate_pin:
+        if not booking and candidate_pin and not decoded_payload.startswith(("http://", "https://")):
             stmt = select(PrivateBookingModel).where(
                 (PrivateBookingModel.booking_pin == candidate_pin)
                 | (PrivateBookingModel.id == decoded_payload)
@@ -623,12 +704,14 @@ async def _resolve_and_scan_qr(
             "message": f"QR Verified! Vehicle {booking.vehicle_reg} checked into Bay {booking.slot_id}.",
         }
 
-    # 2. Match Advance / Standard BookingModel (`PARKVIEW:MTICKET:<id>:...`, `BMS-PV-...`, or `PARKVIEW:HOLD:<id>`)
+    # 2. Match Advance / Standard BookingModel (`http://.../pass/<id>`, `PARKVIEW:MTICKET:<id>:...`, `BMS-PV-...`, or `PARKVIEW:HOLD:<id>`)
     std = await session.scalar(
         select(BookingModel).where(
             (BookingModel.qr_payload == decoded_payload)
             | (BookingModel.booking_code == decoded_payload)
             | (BookingModel.id == decoded_payload)
+            | (BookingModel.id == (url_lookup_id or "__none__"))
+            | (BookingModel.booking_code == (url_lookup_id or "__none__"))
         )
     )
     if not std:

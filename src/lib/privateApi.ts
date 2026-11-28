@@ -498,4 +498,9 @@ export const privateNetworkApi = {
       incidents: Array<Record<string, unknown>>;
       auditLogs: Array<Record<string, unknown>>;
     }>('/api/private-network/admin/overview'),
+
+  getPublicPass: (lookupId: string) =>
+    privFetch<{ venuePass: VenuePassDetails }>(
+      `/api/v1/bookings/pass/${encodeURIComponent(lookupId)}`
+    ),
 };

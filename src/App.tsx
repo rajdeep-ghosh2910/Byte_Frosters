@@ -26,6 +26,7 @@ import { AttendantDashboardPage } from './pages/attendant/AttendantDashboardPage
 import { MonthlyAndAutoCarePage } from './pages/driver/MonthlyAndAutoCarePage';
 import { AutoCareProviderPage } from './pages/autocare/AutoCareProviderPage';
 import { PrivateNetworkAdminPage } from './pages/admin/PrivateNetworkAdminPage';
+import { PublicPassPage } from './pages/PublicPassPage';
 
 export const App: React.FC = () => {
   const initRealtimeSync = useParkViewStore((s) => s.initRealtimeSync);
@@ -94,6 +95,7 @@ export const App: React.FC = () => {
           <Route path="/driver/monthly" element={<MonthlyAndAutoCarePage />} />
           <Route path="/autocare/provider" element={<AutoCareProviderPage />} />
           <Route path="/admin/private-network" element={<PrivateNetworkAdminPage />} />
+          <Route path="/pass/:bookingId" element={<PublicPassPage />} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

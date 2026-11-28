@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -46,6 +46,7 @@ from .models import (
     VisionAnalyzeRequest,
     WalletTopUpRequest,
 )
+from .qr_service import resolve_public_base_url
 from .redis_layer import redis_layer
 from .routes_private import router as private_network_router
 from .services.booking_service import BookingService
@@ -352,6 +353,7 @@ async def release_lock(
 @app.post("/api/v1/bookings")
 async def create_booking(
     payload: CreateBookingRequest,
+    request: Request,
     user: Dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
@@ -371,6 +373,7 @@ async def create_booking(
         vehicle_number=payload.vehicle_number,
         total_amount=payload.total_amount,
         payment_auth_id=payload.payment_auth_id,
+        public_base_url=resolve_public_base_url(request),
     )
     await _broadcast_event(
         "slot_locked",

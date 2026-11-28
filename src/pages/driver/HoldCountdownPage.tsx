@@ -60,7 +60,21 @@ export const HoldCountdownPage: React.FC = () => {
     const fallbackCode =
       activeBooking.bookingCode ?? `BMS-PV-${activeBooking.id.replace('PV-', '')}`;
     const fallbackVeh = activeBooking.vehicleNumber ?? 'WB-02-AK-9142';
-    const fallbackPayload = `PARKVIEW:MTICKET:${activeBooking.id}:${fallbackCode}:${activeBooking.locationId}:${activeBooking.slotId}:${fallbackVeh}`;
+    const fallbackOrigin =
+      typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000';
+    const fallbackParams = new URLSearchParams({
+      code: fallbackCode,
+      v: activeBooking.locationName,
+      z: activeBooking.zoneLabel,
+      s: activeBooking.slotId,
+      veh: fallbackVeh,
+      d: activeBooking.bookingDate ?? 'Today, 28 Nov',
+      t: activeBooking.timeSlot ?? '06:00 PM',
+      dur: String(activeBooking.durationHours ?? 2),
+      amt: String(activeBooking.totalAmount ?? activeBooking.minPrepaidAmount),
+      pin: activeBooking.id.slice(-6).toUpperCase(),
+    });
+    const fallbackPayload = `${fallbackOrigin}/pass/${activeBooking.id}?${fallbackParams.toString()}`;
 
     void privateNetworkApi
       .getStandardBookingQr(activeBooking.id)
@@ -337,6 +351,13 @@ export const HoldCountdownPage: React.FC = () => {
                       >
                         <Download className="h-3.5 w-3.5" /> Save QR
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/pass/${activeBooking.id}`)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-black/15 bg-white px-3 py-1.5 text-xs font-bold text-[#111318] hover:bg-[#F6F5F1]"
+                      >
+                        View Scanned Pass
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
