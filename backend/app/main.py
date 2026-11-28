@@ -27,6 +27,7 @@ from .db import async_session_factory, get_db_session, init_db_and_seed
 from .models import (
     AcquireLockRequest,
     AddMallCameraRequest,
+    AuthorisePaymentRequest,
     AuthResponse,
     CreateBookingRequest,
     CreateOrganizerEventRequest,
@@ -366,6 +367,7 @@ async def create_booking(
         duration_hours=payload.duration_hours,
         vehicle_number=payload.vehicle_number,
         total_amount=payload.total_amount,
+        payment_auth_id=payload.payment_auth_id,
     )
     await _broadcast_event(
         "slot_locked",
@@ -473,6 +475,17 @@ async def exit_booking(
 # ---------------------------------------------------------------------------
 # DRIVER WALLET + ORGANIZER + MALL + GOVERNMENT + OPENCV VISION
 # ---------------------------------------------------------------------------
+
+
+@app.post("/api/v1/payments/authorise")
+async def authorise_payment(
+    payload: AuthorisePaymentRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return await RoleService.authorise_payment(
+        session, user_id=user["id"], payload=payload
+    )
 
 
 @app.get("/api/v1/wallet")

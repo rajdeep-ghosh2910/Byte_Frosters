@@ -243,6 +243,7 @@ export const parkViewApi = {
     duration_hours?: number;
     vehicle_number?: string;
     total_amount?: number;
+    payment_auth_id?: string;
   }) =>
     apiFetch<{ booking: ActiveBooking & { lockId?: string }; lock: SlotLockRecord }>(
       '/api/v1/bookings',
@@ -251,6 +252,35 @@ export const parkViewApi = {
         body: JSON.stringify(payload),
       }
     ),
+
+  authorisePayment: (payload: {
+    location_id: string;
+    zone_id: string;
+    slot_id: string;
+    payment_method: 'upi' | 'card' | 'wallet';
+    amount: number;
+    upi_id?: string;
+    upi_pin?: string;
+    card_last4?: string;
+    card_cvv?: string;
+    card_otp?: string;
+    wallet_confirm?: boolean;
+  }) =>
+    apiFetch<{
+      authorisation: {
+        paymentAuthId: string;
+        authCode: string;
+        status: string;
+        paymentMethod: 'upi' | 'card' | 'wallet';
+        amount: number;
+        maskedInstrument: string;
+        authorizedAt: number;
+      };
+      walletBalance: number;
+    }>('/api/v1/payments/authorise', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   arriveBooking: (bookingId: string) =>
     apiFetch<{ booking: ActiveBooking }>(`/api/v1/bookings/${bookingId}/arrive`, {

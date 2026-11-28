@@ -14,6 +14,7 @@ from ..db_models import (
     ParkingLocationModel,
     ParkingSlotModel,
     ParkingZoneModel,
+    PaymentAuthorisationModel,
     UserModel,
     WalletTransactionModel,
 )
@@ -246,6 +247,7 @@ class BookingService:
         duration_hours: Optional[int] = None,
         vehicle_number: Optional[str] = None,
         total_amount: Optional[int] = None,
+        payment_auth_id: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         location, zone, slot = await cls._get_validated_entities(
             session,
@@ -321,6 +323,47 @@ class BookingService:
             f"PARKVIEW:MTICKET:{booking_id}:{booking_code}:{location.id}:{slot_id}:{norm_vehicle}"
         )
 
+        if payment_auth_id:
+            auth_row = await session.get(PaymentAuthorisationModel, payment_auth_id)
+            if not auth_row or auth_row.user_id != holder_id:
+                raise HTTPException(
+                    status_code=400, detail="Invalid payment authorisation reference."
+                )
+            if auth_row.status != "authorized":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Payment authorisation has already been captured or invalidated.",
+                )
+            if auth_row.payment_method != payment_method:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Payment method mismatch against authorised transaction.",
+                )
+            auth_row.status = "captured"
+            auth_row.booking_id = booking_id
+
+        if payment_method == "wallet" and computed_total > 0:
+            user_row = await session.get(UserModel, holder_id)
+            if user_row:
+                if user_row.wallet_balance < computed_total:
+                    raise HTTPException(
+                        status_code=402,
+                        detail=f"Insufficient wallet balance (₹{user_row.wallet_balance} available, ₹{computed_total} required).",
+                    )
+                user_row.wallet_balance -= computed_total
+                session.add(
+                    WalletTransactionModel(
+                        id=f"txn-{uuid.uuid4().hex[:8]}",
+                        user_id=holder_id,
+                        title=f"Advance Ticket • {location.name}",
+                        subtitle=f"Bay {slot_id} ({booking_code}) prepaid",
+                        amount=computed_total,
+                        txn_type="debit",
+                        timestamp_label="Just now",
+                        created_at_ms=now_ms,
+                    )
+                )
+
         booking_row = BookingModel(
             id=booking_id,
             holder_id=holder_id,
@@ -340,6 +383,7 @@ class BookingService:
             vehicle_number=norm_vehicle,
             total_amount=computed_total,
             qr_payload=qr_payload,
+            payment_auth_id=payment_auth_id,
             phase="holding",
             created_at_ms=now_ms,
             hold_expires_at_ms=lock_rec["expiresAt"],
@@ -493,16 +537,21 @@ class BookingService:
         booking.exited_at_ms = now_ms
         booking.final_extra_charged = extra_cost
 
+        exit_debit = extra_cost if booking.payment_method == "wallet" else total_paid
         user_row = await session.get(UserModel, holder_id)
-        if user_row:
-            user_row.wallet_balance = max(0, user_row.wallet_balance - total_paid)
+        if user_row and exit_debit > 0:
+            user_row.wallet_balance = max(0, user_row.wallet_balance - exit_debit)
             session.add(
                 WalletTransactionModel(
                     id=f"txn-{uuid.uuid4().hex[:8]}",
                     user_id=holder_id,
                     title=booking.location_name,
-                    subtitle=f"Slot {booking.slot_id} • ₹{booking.min_prepaid_amount} min + ₹{extra_cost} extra",
-                    amount=total_paid,
+                    subtitle=(
+                        f"Slot {booking.slot_id} • Overtime exit charge"
+                        if booking.payment_method == "wallet"
+                        else f"Slot {booking.slot_id} • ₹{booking.min_prepaid_amount} min + ₹{extra_cost} extra"
+                    ),
+                    amount=exit_debit,
                     txn_type="debit",
                     timestamp_label="Just now",
                     created_at_ms=now_ms,

@@ -109,6 +109,8 @@ export interface ActiveBooking {
   totalAmount?: number;
   minPrepaidAmount: number;
   paymentMethod: 'upi' | 'card' | 'wallet';
+  paymentAuthId?: string;
+  qrPayload?: string;
   phase: BookingPhase;
   createdAt: number;
   /** Optional legacy arrival expiry */

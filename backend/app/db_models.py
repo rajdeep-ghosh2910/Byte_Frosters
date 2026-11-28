@@ -48,6 +48,41 @@ class WalletTransactionModel(Base):
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
+class PaymentAuthorisationModel(Base):
+    __tablename__ = "payment_authorisations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    location_id: Mapped[str] = mapped_column(String(80), index=True)
+    zone_id: Mapped[str] = mapped_column(String(80))
+    slot_id: Mapped[str] = mapped_column(String(32))
+    payment_method: Mapped[str] = mapped_column(String(16))  # upi | card | wallet
+    amount: Mapped[int] = mapped_column(Integer)
+    masked_instrument: Mapped[str] = mapped_column(String(120))
+    auth_code: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(24), default="authorized", index=True)
+    booking_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "paymentAuthId": self.id,
+            "userId": self.user_id,
+            "locationId": self.location_id,
+            "zoneId": self.zone_id,
+            "slotId": self.slot_id,
+            "paymentMethod": self.payment_method,
+            "amount": self.amount,
+            "maskedInstrument": self.masked_instrument,
+            "authCode": self.auth_code,
+            "status": self.status,
+            "bookingId": self.booking_id,
+            "authorizedAt": self.created_at_ms,
+        }
+
+
 class ParkingLocationModel(Base):
     __tablename__ = "parking_locations"
 
@@ -214,6 +249,7 @@ class BookingModel(Base):
     vehicle_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     total_amount: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     qr_payload: Mapped[Optional[str]] = mapped_column(String(240), nullable=True, index=True)
+    payment_auth_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     phase: Mapped[str] = mapped_column(String(24), index=True)  # payment|holding|expired|active|completed
     created_at_ms: Mapped[int] = mapped_column(BigInteger)
     hold_expires_at_ms: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -241,6 +277,7 @@ class BookingModel(Base):
             "vehicleNumber": self.vehicle_number,
             "totalAmount": self.total_amount if self.total_amount is not None else self.min_prepaid_amount,
             "qrPayload": self.qr_payload,
+            "paymentAuthId": self.payment_auth_id,
             "phase": self.phase,
             "createdAt": self.created_at_ms,
             "holdExpiresAt": self.hold_expires_at_ms,

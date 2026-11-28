@@ -17,10 +17,12 @@ from ..db_models import (
     ParkingLocationModel,
     ParkingSlotModel,
     ParkingZoneModel,
+    PaymentAuthorisationModel,
     TrafficSignalCamModel,
     UserModel,
     WalletTransactionModel,
 )
+from ..models import AuthorisePaymentRequest
 from ..redis_layer import redis_layer
 from .booking_service import BookingService
 
@@ -165,6 +167,86 @@ class RoleService:
         session.add(txn)
         await session.commit()
         return {"balance": user.wallet_balance, "amount": amount}
+
+    @staticmethod
+    async def authorise_payment(
+        session: AsyncSession, *, user_id: str, payload: AuthorisePaymentRequest
+    ) -> Dict[str, Any]:
+        user = await session.get(UserModel, user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        method = payload.payment_method
+        if method == "upi":
+            upi = (payload.upi_id or "").strip()
+            if "@" not in upi or len(upi) < 5 or upi.startswith("@") or upi.endswith("@"):
+                raise HTTPException(
+                    status_code=400, detail="Enter a valid UPI ID (e.g. name@okaxis)."
+                )
+            pin = (payload.upi_pin or "").strip()
+            if len(pin) not in (4, 6) or not pin.isdigit():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Enter your 4 or 6 digit UPI PIN to authorise payment.",
+                )
+            if pin in ("0000", "000000"):
+                raise HTTPException(
+                    status_code=402,
+                    detail="UPI PIN declined by issuing bank. Use valid demo PIN 4829.",
+                )
+            masked = upi
+        elif method == "card":
+            cvv = (payload.card_cvv or "").strip()
+            otp = (payload.card_otp or "").strip()
+            if len(cvv) != 3 or not cvv.isdigit():
+                raise HTTPException(
+                    status_code=400, detail="Enter a valid 3-digit card CVV."
+                )
+            if len(otp) != 6 or not otp.isdigit():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Enter the 6-digit 3D-Secure OTP to authorise card payment.",
+                )
+            if otp == "000000":
+                raise HTTPException(
+                    status_code=402,
+                    detail="3D-Secure bank OTP rejected. Use valid demo OTP 482910.",
+                )
+            masked = f"•••• {payload.card_last4 or '4821'}"
+        else:
+            if not payload.wallet_confirm:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Confirm ParkView Wallet debit to authorise payment.",
+                )
+            if user.wallet_balance < payload.amount:
+                raise HTTPException(
+                    status_code=402,
+                    detail=f"Insufficient wallet balance (₹{user.wallet_balance} available, ₹{payload.amount} required). Top up wallet or use UPI/Card.",
+                )
+            masked = f"ParkView Wallet (₹{user.wallet_balance})"
+
+        now_ms = int(time.time() * 1000)
+        row = PaymentAuthorisationModel(
+            id=f"PAY-AUTH-{uuid.uuid4().hex[:8].upper()}",
+            user_id=user_id,
+            location_id=payload.location_id,
+            zone_id=payload.zone_id,
+            slot_id=payload.slot_id,
+            payment_method=method,
+            amount=payload.amount,
+            masked_instrument=masked,
+            auth_code=f"AUTH{uuid.uuid4().hex[:6].upper()}",
+            status="authorized",
+            created_at_ms=now_ms,
+        )
+        session.add(row)
+        await session.commit()
+        await session.refresh(row)
+        return {
+            "authorisation": row.to_dict(),
+            "walletBalance": user.wallet_balance,
+        }
 
     # --- ORGANIZER ---
     @staticmethod

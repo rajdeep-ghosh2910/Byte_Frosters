@@ -94,6 +94,7 @@ interface ParkViewState {
       durationHours?: number;
       vehicleNumber?: string;
       totalAmount?: number;
+      paymentAuthId?: string;
     }
   ) => Promise<void>;
   markDriverArrived: () => Promise<void>;
@@ -623,6 +624,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
           duration_hours: advanceDetails?.durationHours,
           vehicle_number: advanceDetails?.vehicleNumber,
           total_amount: advanceDetails?.totalAmount,
+          payment_auth_id: advanceDetails?.paymentAuthId,
         });
         const mergedBooking: ActiveBooking = {
           ...res.booking,
@@ -679,8 +681,14 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
             mergedBooking.holdExpiresAt
           ),
         });
+        if (method === 'wallet') {
+          void parkViewApi
+            .fetchWallet()
+            .then((w) => set({ walletBalance: w.balance, walletTxns: w.transactions }))
+            .catch(() => {});
+        }
         pushToast({
-          title: `Advance Booking Confirmed • Bay ${mergedBooking.slotId}`,
+          title: `Payment Authorised • Bay ${mergedBooking.slotId}`,
           description: `M-Ticket & Entry QR generated (${mergedBooking.bookingCode}).`,
           tone: 'success',
         });

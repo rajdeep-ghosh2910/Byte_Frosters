@@ -102,6 +102,21 @@ class CreateBookingRequest(BaseModel):
     duration_hours: Optional[int] = Field(default=None, ge=1, le=24)
     vehicle_number: Optional[str] = None
     total_amount: Optional[int] = Field(default=None, ge=0, le=500000)
+    payment_auth_id: Optional[str] = None
+
+
+class AuthorisePaymentRequest(BaseModel):
+    location_id: str
+    zone_id: str
+    slot_id: str
+    payment_method: Literal["upi", "card", "wallet"]
+    amount: int = Field(..., ge=0, le=500000)
+    upi_id: Optional[str] = None
+    upi_pin: Optional[str] = None
+    card_last4: Optional[str] = "4821"
+    card_cvv: Optional[str] = None
+    card_otp: Optional[str] = None
+    wallet_confirm: bool = False
 
 
 class CreateOrganizerEventRequest(BaseModel):

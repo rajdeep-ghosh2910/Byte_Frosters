@@ -247,11 +247,47 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
     assert exit_resp.status_code == 200
     assert exit_resp.json()["session"]["status"] == "completed"
 
-    # 7b. Advance M-Ticket Booking (Aditya's flow): QR generation & full venue scan details
+    # 7b. Advance M-Ticket Booking (Aditya's flow): Payment Authorisation + QR generation & full venue scan details
     locs = client.get("/api/v1/locations").json()["locations"]
     quest = next(loc for loc in locs if loc["id"] == "quest-mall")
     quest_zone = quest["zones"][0]
     quest_slot = next(s for s in quest_zone["slots"] if s["status"] == "available")
+
+    # Reject invalid UPI PIN (0000) before authorisation
+    bad_pay = client.post(
+        "/api/v1/payments/authorise",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "location_id": "quest-mall",
+            "zone_id": quest_zone["id"],
+            "slot_id": quest_slot["id"],
+            "payment_method": "upi",
+            "amount": 180,
+            "upi_id": "aarav.sen@okaxis",
+            "upi_pin": "0000",
+        },
+    )
+    assert bad_pay.status_code == 402
+
+    # Valid ParkView Wallet authorisation + booking confirmation debits wallet balance
+    wallet_before = client.get(
+        "/api/v1/wallet", headers={"Authorization": f"Bearer {cust_token}"}
+    ).json()["balance"]
+    auth_pay = client.post(
+        "/api/v1/payments/authorise",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "location_id": "quest-mall",
+            "zone_id": quest_zone["id"],
+            "slot_id": quest_slot["id"],
+            "payment_method": "wallet",
+            "amount": 180,
+            "wallet_confirm": True,
+        },
+    )
+    assert auth_pay.status_code == 200, auth_pay.text
+    pay_auth_id = auth_pay.json()["authorisation"]["paymentAuthId"]
+    assert pay_auth_id.startswith("PAY-AUTH-")
 
     adv_resp = client.post(
         "/api/v1/bookings",
@@ -261,6 +297,7 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
             "zone_id": quest_zone["id"],
             "slot_id": quest_slot["id"],
             "payment_method": "wallet",
+            "payment_auth_id": pay_auth_id,
             "booking_date": "2026-11-28",
             "time_slot": "04:00 PM",
             "duration_hours": 3,
@@ -270,6 +307,11 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
     )
     assert adv_resp.status_code == 200, adv_resp.text
     adv_booking = adv_resp.json()["booking"]
+    assert adv_booking["paymentAuthId"] == pay_auth_id
+    wallet_after = client.get(
+        "/api/v1/wallet", headers={"Authorization": f"Bearer {cust_token}"}
+    ).json()["balance"]
+    assert wallet_after == wallet_before - 180
     assert adv_booking["bookingCode"].startswith("BMS-PV-")
     assert adv_booking["vehicleNumber"] == "WB 02 XY 9090"
     assert adv_booking["durationHours"] == 3

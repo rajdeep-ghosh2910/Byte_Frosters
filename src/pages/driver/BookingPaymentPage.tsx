@@ -1,20 +1,25 @@
 import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowLeft,
   Calendar,
   Car,
+  CheckCircle2,
   Clock,
   CreditCard,
+  KeyRound,
   Lock,
   Minus,
   Plus,
   ShieldCheck,
   Smartphone,
   Wallet,
+  X,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { PricingBreakdown } from '../../components/shared/PricingBreakdown';
+import { getAuthToken, parkViewApi } from '../../lib/api';
 import { useParkViewStore } from '../../store/useParkViewStore';
 
 const DATES = [
@@ -44,6 +49,7 @@ export const BookingPaymentPage: React.FC = () => {
   const activeBooking = useParkViewStore((s) => s.activeBooking);
   const confirmMockPayment = useParkViewStore((s) => s.confirmMockPayment);
   const walletBalance = useParkViewStore((s) => s.walletBalance);
+  const topUpWallet = useParkViewStore((s) => s.topUpWallet);
 
   // Advance booking state
   const [selectedDate, setSelectedDate] = useState(DATES[0]);
@@ -52,11 +58,19 @@ export const BookingPaymentPage: React.FC = () => {
   const [vehicleNumber, setVehicleNumber] = useState('WB-02-AK-9142');
   const [vehicleType, setVehicleType] = useState<'car' | 'suv' | 'ev'>('car');
 
-  // Payment state
+  // Payment & Authorisation state
   const [method, setMethod] = useState<'upi' | 'card' | 'wallet'>('upi');
   const [upiId, setUpiId] = useState('aarav.sen@okaxis');
   const [cardLast4] = useState('4821');
   const [processing, setProcessing] = useState(false);
+
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [upiPin, setUpiPin] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [cardOtp, setCardOtp] = useState('');
+  const [walletConfirm, setWalletConfirm] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authVerifiedRef, setAuthVerifiedRef] = useState<string | null>(null);
 
   if (!activeBooking) {
     return (
@@ -88,22 +102,87 @@ export const BookingPaymentPage: React.FC = () => {
 
   const totalAmount = durationHours * activeBooking.ratePerHour;
 
-  const handlePay = async (e: React.FormEvent) => {
+  const openAuthorisationStep = (e: React.FormEvent) => {
     e.preventDefault();
+    setAuthError(null);
+    setAuthVerifiedRef(null);
+    if (!vehicleNumber.trim()) {
+      setAuthError('Enter your vehicle plate number before payment.');
+    }
+    setShowAuthModal(true);
+  };
+
+  const handleAuthoriseAndConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
     setProcessing(true);
     try {
+      let paymentAuthId: string | undefined;
+
+      if (getAuthToken()) {
+        const authRes = await parkViewApi.authorisePayment({
+          location_id: activeBooking.locationId,
+          zone_id: activeBooking.zoneId,
+          slot_id: activeBooking.slotId,
+          payment_method: method,
+          amount: totalAmount,
+          upi_id: method === 'upi' ? upiId.trim() : undefined,
+          upi_pin: method === 'upi' ? upiPin.trim() : undefined,
+          card_last4: method === 'card' ? cardLast4 : undefined,
+          card_cvv: method === 'card' ? cardCvv.trim() : undefined,
+          card_otp: method === 'card' ? cardOtp.trim() : undefined,
+          wallet_confirm: method === 'wallet' ? walletConfirm : false,
+        });
+        paymentAuthId = authRes.authorisation.paymentAuthId;
+        setAuthVerifiedRef(
+          `${authRes.authorisation.authCode} • ${authRes.authorisation.maskedInstrument}`
+        );
+      } else {
+        // Offline / demo validation mirror
+        if (method === 'upi') {
+          if (!upiId.includes('@')) {
+            throw new Error('Enter a valid UPI ID (e.g. name@okaxis).');
+          }
+          if (!/^\d{4}$|^\d{6}$/.test(upiPin.trim()) || /^0+$/.test(upiPin.trim())) {
+            throw new Error('Enter a valid 4 or 6 digit UPI PIN (try 4829).');
+          }
+        } else if (method === 'card') {
+          if (!/^\d{3}$/.test(cardCvv.trim())) {
+            throw new Error('Enter a valid 3-digit card CVV.');
+          }
+          if (!/^\d{6}$/.test(cardOtp.trim()) || cardOtp.trim() === '000000') {
+            throw new Error('Enter a valid 6-digit 3D-Secure OTP (try 482910).');
+          }
+        } else {
+          if (!walletConfirm) {
+            throw new Error('Confirm ParkView Wallet debit to continue.');
+          }
+          if (walletBalance < totalAmount) {
+            throw new Error(
+              `Insufficient wallet balance (₹${walletBalance} available, ₹${totalAmount} required).`
+            );
+          }
+        }
+        paymentAuthId = `PAY-AUTH-LOCAL-${Date.now().toString().slice(-6)}`;
+        setAuthVerifiedRef(paymentAuthId);
+      }
+
       await confirmMockPayment(method, {
         bookingDate: `${selectedDate.label}, ${selectedDate.sub}`,
         timeSlot: `${selectedSlotTime} – ${durationHours} hrs`,
         durationHours,
         vehicleNumber: vehicleNumber.toUpperCase().trim(),
         totalAmount,
+        paymentAuthId,
       });
       const latestId =
         useParkViewStore.getState().activeBooking?.id ?? activeBooking.id;
+      setShowAuthModal(false);
       navigate(`/driver/hold/${latestId}`, { replace: true });
-    } catch {
-      // toast already surfaced by store
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Payment authorisation failed. Please retry.'
+      );
     } finally {
       setProcessing(false);
     }
@@ -350,7 +429,7 @@ export const BookingPaymentPage: React.FC = () => {
 
             {/* Payment Method & Checkout */}
             <form
-              onSubmit={handlePay}
+              onSubmit={openAuthorisationStep}
               className="spatial-layer rounded-3xl p-5"
             >
               <h2 className="font-display text-base font-bold text-[#111318]">
@@ -433,16 +512,16 @@ export const BookingPaymentPage: React.FC = () => {
                 disabled={processing}
                 className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:bg-[#0F766E] disabled:opacity-60"
               >
-                <Lock className="h-4 w-4" />
+                <KeyRound className="h-4 w-4" />
                 {processing
-                  ? 'Confirming Your Ticket...'
-                  : `Book Ticket (Pay ₹${totalAmount})`}
+                  ? 'Authorising Payment...'
+                  : `Authorise Payment (₹${totalAmount})`}
               </button>
 
               <div className="mt-3 space-y-1 text-center text-[11px] text-[#717889]">
                 <div className="flex items-center justify-center gap-1.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>Instant M-Ticket • Non-Cancellable Booking</span>
+                  <span>2-Step Payment Authorisation • Instant QR M-Ticket</span>
                 </div>
                 <p className="text-[10px] text-[#717889]">
                   Overtime stay charged automatically at ₹{activeBooking.ratePerHour}/hr upon exit
@@ -452,6 +531,228 @@ export const BookingPaymentPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Payment Authorisation Gateway Modal */}
+      {showAuthModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-black/10 bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#111318] px-5 py-4 text-white">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-emerald-400" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    ParkView Secure Pay
+                  </p>
+                  <h3 id="auth-modal-title" className="font-display text-base font-bold">
+                    Authorise Payment • ₹{totalAmount}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !processing && setShowAuthModal(false)}
+                className="rounded-xl p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                aria-label="Close payment authorisation"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthoriseAndConfirm} className="space-y-4 p-5">
+              {/* Order Summary Strip */}
+              <div className="rounded-2xl border border-black/10 bg-[#F6F5F1] p-3 text-xs">
+                <div className="flex items-center justify-between font-bold text-[#111318]">
+                  <span>
+                    {activeBooking.locationName} • Bay {activeBooking.slotId}
+                  </span>
+                  <span className="font-mono-tabular text-sm text-emerald-700">
+                    ₹{totalAmount}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#4B5262]">
+                  {selectedDate.label}, {selectedDate.sub} • {selectedSlotTime} ({durationHours}h) •{' '}
+                  <span className="font-mono-tabular font-semibold">
+                    {vehicleNumber.toUpperCase()}
+                  </span>
+                </p>
+              </div>
+
+              {method === 'upi' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between rounded-xl bg-teal-50 px-3 py-2 text-xs text-[#0F766E]">
+                    <span className="font-semibold">UPI Handle</span>
+                    <span className="font-mono-tabular font-bold">{upiId}</span>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-[#111318]">
+                        Enter 4 or 6-Digit UPI PIN
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUpiPin('4829');
+                          setAuthError(null);
+                        }}
+                        className="text-[11px] font-bold text-[#0D9488] hover:underline"
+                      >
+                        Use Demo PIN (4829)
+                      </button>
+                    </div>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={upiPin}
+                      onChange={(e) => setUpiPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="••••"
+                      autoFocus
+                      className="font-mono-tabular mt-1.5 w-full rounded-xl border border-black/15 bg-[#F6F5F1] px-4 py-2.5 text-center text-lg font-bold tracking-[0.4em] text-[#111318] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {method === 'card' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between rounded-xl bg-slate-100 px-3 py-2 text-xs text-[#111318]">
+                    <span className="font-semibold">Card Selected</span>
+                    <span className="font-mono-tabular font-bold">•••• •••• •••• {cardLast4}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-[#111318]">CVV</label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={3}
+                        value={cardCvv}
+                        onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
+                        placeholder="123"
+                        autoFocus
+                        className="font-mono-tabular mt-1 w-full rounded-xl border border-black/15 bg-[#F6F5F1] px-3 py-2 text-center text-sm font-bold tracking-widest text-[#111318] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-[#111318]">3DS OTP</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCardCvv((prev) => prev || '742');
+                            setCardOtp('482910');
+                            setAuthError(null);
+                          }}
+                          className="text-[10px] font-bold text-[#0D9488] hover:underline"
+                        >
+                          Demo OTP
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={cardOtp}
+                        onChange={(e) => setCardOtp(e.target.value.replace(/\D/g, ''))}
+                        placeholder="482910"
+                        className="font-mono-tabular mt-1 w-full rounded-xl border border-black/15 bg-[#F6F5F1] px-3 py-2 text-center text-sm font-bold tracking-widest text-[#111318] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {method === 'wallet' && (
+                <div className="space-y-3">
+                  <div className="rounded-2xl border border-teal-200 bg-teal-50/80 p-3 text-xs text-[#0F766E]">
+                    <div className="flex items-center justify-between">
+                      <span>Available ParkView Wallet</span>
+                      <span className="font-mono-tabular font-bold">₹{walletBalance}</span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between border-t border-teal-200/70 pt-1">
+                      <span>Balance After Debit</span>
+                      <span
+                        className={`font-mono-tabular font-bold ${
+                          walletBalance < totalAmount ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {walletBalance >= totalAmount
+                          ? `₹${walletBalance - totalAmount}`
+                          : `Short by ₹${totalAmount - walletBalance}`}
+                      </span>
+                    </div>
+                  </div>
+
+                  {walletBalance < totalAmount && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        topUpWallet(500);
+                        setAuthError(null);
+                      }}
+                      className="w-full rounded-xl border border-emerald-600/40 bg-emerald-50 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      + Instant Top-Up ₹500 to Wallet
+                    </button>
+                  )}
+
+                  <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-black/10 p-2.5 text-xs text-[#111318]">
+                    <input
+                      type="checkbox"
+                      checked={walletConfirm}
+                      onChange={(e) => setWalletConfirm(e.target.checked)}
+                      className="h-4 w-4 accent-[#0D9488]"
+                    />
+                    <span>
+                      Authorise debit of <strong>₹{totalAmount}</strong> from my ParkView Wallet
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {authError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <span>{authError}</span>
+                </div>
+              )}
+
+              {authVerifiedRef && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>Payment Authorised ({authVerifiedRef})</span>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={processing}
+                  onClick={() => setShowAuthModal(false)}
+                  className="flex-1 rounded-2xl border border-black/15 py-3 text-xs font-bold text-[#4B5262] hover:bg-[#F6F5F1] disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={processing}
+                  className="flex-[2] flex items-center justify-center gap-2 rounded-2xl bg-[#0D9488] py-3 text-xs font-extrabold text-white shadow-md hover:bg-[#0F766E] disabled:opacity-60"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  {processing
+                    ? 'Verifying & Issuing QR...'
+                    : `Authorise ₹${totalAmount} & Issue M-Ticket`}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </DriverShell>
   );
 };
