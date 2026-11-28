@@ -20,12 +20,14 @@ import {
   formatDistanceKm,
   haversineKm,
 } from '../../lib/geo';
+import { privateNetworkApi } from '../../lib/privateApi';
 
 const FILTERS: { id: LocationCategory | 'all'; label: string }[] = [
   { id: 'all', label: 'All Zones' },
   { id: 'mall', label: 'Malls' },
   { id: 'event', label: 'Events' },
   { id: 'govt', label: 'Roadside / Govt' },
+  { id: 'PRIVATE_PROPERTY', label: 'Private Network' },
 ];
 
 /**
@@ -51,6 +53,11 @@ export const DriverDiscoverPage: React.FC = () => {
 
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [vehicleFilter, setVehicleFilter] = useState<string>('All');
+  const [bookingModeFilter, setBookingModeFilter] = useState<'hourly' | 'daily' | 'monthly'>('hourly');
+  const [coveredOnly, setCoveredOnly] = useState(false);
+  const [securedOnly, setSecuredOnly] = useState(false);
+  const [matchingPrivateLocIds, setMatchingPrivateLocIds] = useState<Set<string> | null>(null);
 
   const requestExactGps = useCallback(
     (silent = false) => {
@@ -110,6 +117,36 @@ export const DriverDiscoverPage: React.FC = () => {
     return () => clearInterval(interval);
   }, [tickSimulatedLotActivity]);
 
+  // Sync Private Parking Network attribute filters when active
+  useEffect(() => {
+    const needsPrivateQuery =
+      activeCategory === 'PRIVATE_PROPERTY' ||
+      vehicleFilter !== 'All' ||
+      coveredOnly ||
+      securedOnly;
+    if (!needsPrivateQuery) {
+      setMatchingPrivateLocIds(null);
+      return;
+    }
+    const params: Record<string, string> = {};
+    if (vehicleFilter !== 'All') params.vehicle_type = vehicleFilter;
+    if (coveredOnly) params.covered = 'true';
+    if (securedOnly) params.security = 'true';
+    if (searchQuery.trim()) params.q = searchQuery.trim();
+    void privateNetworkApi
+      .searchPrivateParking(params)
+      .then((res) => {
+        setMatchingPrivateLocIds(
+          new Set(
+            res.properties
+              .map((p) => p.linkedLocationId || p.id)
+              .filter(Boolean)
+          )
+        );
+      })
+      .catch(() => setMatchingPrivateLocIds(null));
+  }, [activeCategory, vehicleFilter, coveredOnly, securedOnly, searchQuery]);
+
   // Filter & sort by shortest real distance from driver's exact location
   const filteredWithDistance = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -117,19 +154,23 @@ export const DriverDiscoverPage: React.FC = () => {
       .filter((loc) => {
         const matchesCat =
           activeCategory === 'all' || loc.category === activeCategory;
+        const matchesPrivateAttrs =
+          loc.category !== 'PRIVATE_PROPERTY' ||
+          !matchingPrivateLocIds ||
+          matchingPrivateLocIds.has(loc.id);
         const matchesQuery =
           !q ||
           loc.name.toLowerCase().includes(q) ||
           loc.neighborhood.toLowerCase().includes(q) ||
           loc.address.toLowerCase().includes(q);
-        return matchesCat && matchesQuery;
+        return matchesCat && matchesPrivateAttrs && matchesQuery;
       })
       .map((loc) => ({
         ...loc,
         liveDistanceKm: haversineKm(userLocation, loc.coordinates),
       }))
       .sort((a, b) => a.liveDistanceKm - b.liveDistanceKm);
-  }, [locations, activeCategory, searchQuery, userLocation]);
+  }, [locations, activeCategory, matchingPrivateLocIds, searchQuery, userLocation]);
 
   const nearestLocation = filteredWithDistance[0] ?? null;
 
@@ -204,7 +245,7 @@ export const DriverDiscoverPage: React.FC = () => {
                   onClick={() => setActiveCategory(f.id)}
                   className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
                     active
-                      ? 'bg-[#111318] text-white shadow-sm'
+                      ? 'bg-emerald-700 text-white shadow-sm'
                       : 'bg-white text-[#4B5262] border border-black/10 hover:bg-[#ECEAE3]'
                   }`}
                 >
@@ -212,6 +253,66 @@ export const DriverDiscoverPage: React.FC = () => {
                 </button>
               );
             })}
+          </div>
+
+          {/* Vehicle Type, Mode, Covered & Security Filters + Monthly Pass shortcut */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={vehicleFilter}
+                onChange={(e) => setVehicleFilter(e.target.value)}
+                aria-label="Vehicle type filter"
+                className="rounded-full border border-black/10 bg-white px-3 py-1 font-semibold text-[#4B5262]"
+              >
+                <option value="All">All Vehicles</option>
+                <option value="Cars">Cars</option>
+                <option value="Two-wheelers">Two-wheelers</option>
+                <option value="SUVs">SUVs</option>
+              </select>
+              <select
+                value={bookingModeFilter}
+                onChange={(e) => {
+                  const val = e.target.value as 'hourly' | 'daily' | 'monthly';
+                  setBookingModeFilter(val);
+                  if (val === 'monthly') navigate('/driver/monthly');
+                }}
+                aria-label="Booking duration filter"
+                className="rounded-full border border-black/10 bg-white px-3 py-1 font-semibold text-[#4B5262]"
+              >
+                <option value="hourly">Hourly</option>
+                <option value="daily">Daily</option>
+                <option value="monthly">Monthly Pass →</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setCoveredOnly((v) => !v)}
+                className={`rounded-full border px-3 py-1 font-semibold ${
+                  coveredOnly
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-800'
+                    : 'border-black/10 bg-white text-[#4B5262]'
+                }`}
+              >
+                Covered Parking
+              </button>
+              <button
+                type="button"
+                onClick={() => setSecuredOnly((v) => !v)}
+                className={`rounded-full border px-3 py-1 font-semibold ${
+                  securedOnly
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-800'
+                    : 'border-black/10 bg-white text-[#4B5262]'
+                }`}
+              >
+                CCTV &amp; Gate Security
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/driver/monthly')}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              <Sparkles className="h-3.5 w-3.5" /> ParkView Monthly &amp; AutoCare →
+            </button>
           </div>
         </div>
 

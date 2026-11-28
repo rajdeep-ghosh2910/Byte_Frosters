@@ -43,6 +43,7 @@ from .models import (
     WalletTopUpRequest,
 )
 from .redis_layer import redis_layer
+from .routes_private import router as private_network_router
 from .services.booking_service import BookingService
 from .services.role_service import RoleService
 from .ws import SlotWebSocketManager
@@ -112,6 +113,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(private_network_router)
 
 
 @app.get("/api/v1/health")

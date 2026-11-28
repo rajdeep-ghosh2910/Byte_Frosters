@@ -155,6 +155,8 @@ export const GoogleParkingMap: React.FC<GoogleParkingMapProps> = ({
       const fill =
         isNearest || isSelected
           ? '#0D9488'
+          : loc.category === 'PRIVATE_PROPERTY'
+          ? '#059669'
           : loc.category === 'event'
           ? '#EA580C'
           : loc.category === 'govt'

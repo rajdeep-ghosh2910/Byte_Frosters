@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { ToastViewport } from './components/shared/ToastViewport';
+import { useParkViewStore } from './store/useParkViewStore';
 import { SplashPage } from './pages/SplashPage';
 import { LoginPage } from './pages/LoginPage';
 import { DriverDiscoverPage } from './pages/driver/DriverDiscoverPage';
@@ -19,8 +20,25 @@ import { OrganizerEditorMonitorPage } from './pages/organizer/OrganizerEditorMon
 import { MallDashboardPage } from './pages/mall/MallDashboardPage';
 import { MallCamerasPage } from './pages/mall/MallCamerasPage';
 import { GovernmentPortalPage } from './pages/government/GovernmentPortalPage';
+import { PartnerApplyPage } from './pages/partner/PartnerApplyPage';
+import { PartnerDashboardPage } from './pages/partner/PartnerDashboardPage';
+import { AttendantDashboardPage } from './pages/attendant/AttendantDashboardPage';
+import { MonthlyAndAutoCarePage } from './pages/driver/MonthlyAndAutoCarePage';
+import { AutoCareProviderPage } from './pages/autocare/AutoCareProviderPage';
+import { PrivateNetworkAdminPage } from './pages/admin/PrivateNetworkAdminPage';
 
 export const App: React.FC = () => {
+  const initRealtimeSync = useParkViewStore((s) => s.initRealtimeSync);
+  const theme = useParkViewStore((s) => s.theme);
+
+  useEffect(() => {
+    initRealtimeSync();
+  }, [initRealtimeSync]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
@@ -67,6 +85,14 @@ export const App: React.FC = () => {
 
           {/* Government (Traffic Authority) Experience */}
           <Route path="/government" element={<GovernmentPortalPage />} />
+
+          {/* ParkView Private Parking Network */}
+          <Route path="/partner/apply" element={<PartnerApplyPage />} />
+          <Route path="/partner/dashboard" element={<PartnerDashboardPage />} />
+          <Route path="/attendant" element={<AttendantDashboardPage />} />
+          <Route path="/driver/monthly" element={<MonthlyAndAutoCarePage />} />
+          <Route path="/autocare/provider" element={<AutoCareProviderPage />} />
+          <Route path="/admin/private-network" element={<PrivateNetworkAdminPage />} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

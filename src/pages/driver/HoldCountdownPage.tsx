@@ -64,7 +64,7 @@ export const HoldCountdownPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/driver')}
-            className="mt-5 rounded-2xl bg-[#0D9488] px-5 py-3 text-sm font-bold text-white"
+            className="mt-5 rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-800"
           >
             Find a Parking Spot
           </button>
@@ -112,7 +112,7 @@ export const HoldCountdownPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             className="spatial-layer rounded-[32px] p-6 text-center sm:p-8"
           >
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-[#0F766E]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 border border-emerald-200">
               Bay {activeBooking.slotId} Locked • {activeBooking.id}
             </span>
 
@@ -140,15 +140,15 @@ export const HoldCountdownPage: React.FC = () => {
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-black/15 bg-white py-3.5 text-sm font-bold text-[#111318] transition hover:bg-[#F6F5F1]"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-900/15 bg-white py-3.5 text-sm font-bold text-slate-900 transition hover:bg-emerald-50"
               >
-                <Navigation className="h-4 w-4 text-[#0D9488]" /> Directions
+                <Navigation className="h-4 w-4 text-emerald-700" /> Directions
               </a>
 
               <button
                 type="button"
                 onClick={markDriverArrived}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#0D9488] py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-[#0F766E]"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-700 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800"
               >
                 <CheckCircle2 className="h-4 w-4" /> I&apos;ve arrived
               </button>
@@ -192,7 +192,7 @@ export const HoldCountdownPage: React.FC = () => {
                   clearActiveBooking();
                   navigate(`/driver/location/${locId}/slots`);
                 }}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#0D9488] px-6 py-3.5 text-sm font-bold text-white shadow-md"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-6 py-3.5 text-sm font-bold text-white shadow-md hover:bg-emerald-800"
               >
                 <RefreshCw className="h-4 w-4" /> Rebook a Bay
               </button>
@@ -254,24 +254,24 @@ export const HoldCountdownPage: React.FC = () => {
             </div>
 
             {/* Running Cost */}
-            <div className="mt-5 space-y-2.5 rounded-2xl bg-[#F6F5F1] p-4 text-sm">
+            <div className="mt-5 space-y-2.5 rounded-2xl bg-[#F7FAF8] p-4 text-sm border border-emerald-900/10">
               <div className="flex justify-between">
-                <span className="text-[#4B5262]">Minimum 1 hr status</span>
+                <span className="text-slate-600">Minimum 1 hr status</span>
                 <span className="font-semibold text-emerald-700">
                   Prepaid (₹{activeBooking.minPrepaidAmount})
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#4B5262]">
+                <span className="text-slate-600">
                   Extra stay ({extraMinutesOver1Hr} min)
                 </span>
-                <span className="font-mono-tabular font-semibold text-[#111318]">
+                <span className="font-mono-tabular font-semibold text-slate-900">
                   ₹{extraCost}.00
                 </span>
               </div>
-              <div className="flex justify-between border-t border-black/10 pt-2.5">
-                <span className="font-bold text-[#111318]">Running Total</span>
-                <span className="font-mono-tabular text-lg font-bold text-[#0D9488]">
+              <div className="flex justify-between border-t border-emerald-900/10 pt-2.5">
+                <span className="font-bold text-slate-900">Running Total</span>
+                <span className="font-mono-tabular text-lg font-bold text-emerald-700">
                   ₹{totalBill}.00
                 </span>
               </div>
@@ -279,8 +279,8 @@ export const HoldCountdownPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={completeParkingSession}
-              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#111318] py-4 text-sm font-bold text-white shadow-lg transition hover:bg-[#0D9488]"
+              onClick={() => void completeParkingSession(demoExtraMinutes)}
+              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 py-4 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800"
             >
               <Clock className="h-4 w-4" /> Leave and Pay (₹{extraCost} due)
             </button>
@@ -323,9 +323,9 @@ export const HoldCountdownPage: React.FC = () => {
                   ₹{extraCost}.00
                 </span>
               </div>
-              <div className="flex justify-between border-t border-dashed border-black/15 pt-3">
-                <span className="font-bold text-[#111318]">Total Paid</span>
-                <span className="font-mono-tabular text-xl font-bold text-[#0D9488]">
+              <div className="flex justify-between border-t border-dashed border-emerald-900/15 pt-3">
+                <span className="font-bold text-slate-900">Total Paid</span>
+                <span className="font-mono-tabular text-xl font-bold text-emerald-700">
                   ₹{totalBill}.00
                 </span>
               </div>
@@ -337,7 +337,7 @@ export const HoldCountdownPage: React.FC = () => {
                 clearActiveBooking();
                 navigate('/driver');
               }}
-              className="mt-6 w-full rounded-2xl bg-[#0D9488] py-3.5 text-sm font-bold text-white shadow-md"
+              className="mt-6 w-full rounded-2xl bg-emerald-700 py-3.5 text-sm font-bold text-white shadow-md hover:bg-emerald-800"
             >
               Done • Back to Discover
             </button>

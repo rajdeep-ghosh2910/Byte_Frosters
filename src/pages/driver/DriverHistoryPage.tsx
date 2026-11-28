@@ -40,36 +40,41 @@ export const DriverHistoryPage: React.FC = () => {
         </p>
 
         <div className="mt-6 space-y-4">
-          {bookingHistory.map((b) => (
-            <div
-              key={b.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#0D9488]/25 bg-white p-5 shadow-xs"
-            >
-              <div>
-                <span className="font-mono-tabular text-xs font-bold text-[#0D9488]">
-                  {b.id} • Just completed
-                </span>
-                <h2 className="mt-1 font-display text-lg font-bold text-[#111318]">
-                  {b.locationName}
-                </h2>
-                <p className="text-xs text-[#4B5262]">
-                  Slot {b.slotId} • {b.zoneLabel}
-                </p>
+          {bookingHistory.map((b) => {
+            const total = b.minPrepaidAmount + (b.finalExtraCharged ?? 0);
+            const statusLabel =
+              b.phase === 'expired' ? 'Hold expired' : 'Completed';
+            return (
+              <div
+                key={b.id}
+                className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-emerald-200 bg-white p-5 shadow-xs"
+              >
+                <div>
+                  <span className="font-mono-tabular text-xs font-bold text-emerald-700">
+                    {b.id} • {statusLabel}
+                  </span>
+                  <h2 className="mt-1 font-display text-lg font-bold text-slate-900">
+                    {b.locationName}
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    Slot {b.slotId} • {b.zoneLabel}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="font-mono-tabular text-xl font-bold text-slate-900">
+                    ₹{total}.00
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/driver/location/${b.locationId}/slots`)}
+                    className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Book again
+                  </button>
+                </div>
               </div>
-              <div className="text-right">
-                <p className="font-mono-tabular text-xl font-bold text-[#111318]">
-                  ₹{b.minPrepaidAmount}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/driver/location/${b.locationId}/slots`)}
-                  className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#0D9488] hover:underline"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Book again
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {SEEDED_HISTORY.map((item) => (
             <div

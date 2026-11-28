@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  CalendarCheck,
   Compass,
   History,
   LogOut,
@@ -9,10 +10,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import { ParkViewLogo } from './ParkViewLogo';
+import { ThemeToggle } from './ThemeToggle';
 import { useParkViewStore } from '../../store/useParkViewStore';
 
 const DRIVER_NAV = [
   { to: '/driver', label: 'Discover', icon: Compass, end: true },
+  { to: '/driver/monthly', label: 'Monthly', icon: CalendarCheck, end: false },
   { to: '/driver/history', label: 'Trips', icon: History, end: false },
   { to: '/driver/wallet', label: 'Wallet', icon: Wallet, end: false },
   { to: '/driver/notifications', label: 'Alerts', icon: Bell, end: false },
@@ -37,12 +40,13 @@ export const DriverShell: React.FC<DriverShellProps> = ({
   const logout = useParkViewStore((s) => s.logout);
 
   return (
-    <div className="min-h-screen bg-[#F6F5F1] text-[#111318] lg:flex">
+    <div className="min-h-screen bg-[#F7FAF8] text-slate-900 lg:flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:justify-between lg:border-r lg:border-black/8 lg:bg-white lg:px-5 lg:py-6">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:justify-between lg:border-r lg:border-emerald-900/10 lg:bg-white lg:px-5 lg:py-6">
         <div>
-          <div className="px-2">
+          <div className="flex items-center justify-between px-2">
             <ParkViewLogo size="md" />
+            <ThemeToggle compact />
           </div>
 
           <nav className="mt-8 space-y-1.5" aria-label="Driver Navigation">
@@ -54,8 +58,8 @@ export const DriverShell: React.FC<DriverShellProps> = ({
                 className={({ isActive }) =>
                   `flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                     isActive
-                      ? 'bg-emerald-50 text-emerald-800'
-                      : 'text-[#4B5262] hover:bg-[#F6F5F1] hover:text-[#111318]'
+                      ? 'bg-emerald-50 text-emerald-800 shadow-2xs ring-1 ring-emerald-200/80'
+                      : 'text-slate-600 hover:bg-[#F3F8F5] hover:text-emerald-900'
                   }`
                 }
               >
@@ -110,6 +114,11 @@ export const DriverShell: React.FC<DriverShellProps> = ({
 
       {/* Main Content */}
       <main className={`flex-1 ${hideBottomNav ? '' : 'pb-24 lg:pb-8'}`}>
+        {/* Mobile Top Bar */}
+        <div className="flex items-center justify-between border-b border-emerald-900/10 bg-white/90 px-4 py-2.5 backdrop-blur-md dark:border-emerald-500/20 dark:bg-[#111B16]/95 lg:hidden">
+          <ParkViewLogo size="sm" />
+          <ThemeToggle compact />
+        </div>
         {children}
       </main>
 

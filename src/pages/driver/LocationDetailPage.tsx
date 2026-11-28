@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarCheck,
   Clock,
   ExternalLink,
   Footprints,
   MapPin,
   Navigation,
+  QrCode,
   ShieldCheck,
   Star,
 } from 'lucide-react';
@@ -19,6 +21,8 @@ import {
   formatDistanceKm,
   haversineKm,
 } from '../../lib/geo';
+import { getAuthToken, parkViewApi, setAuthToken } from '../../lib/api';
+import { PrivateBookingItem, PrivatePropertyItem, privateNetworkApi } from '../../lib/privateApi';
 
 /**
  * 3b. LOCATION DETAIL
@@ -28,9 +32,90 @@ export const LocationDetailPage: React.FC = () => {
   const { locationId } = useParams<{ locationId: string }>();
   const navigate = useNavigate();
   const userLocation = useParkViewStore((s) => s.userLocation);
+  const currentRole = useParkViewStore((s) => s.role);
+  const setSession = useParkViewStore((s) => s.setSession);
+  const refreshLocationsFromBackend = useParkViewStore((s) => s.refreshLocationsFromBackend);
+  const pushToast = useParkViewStore((s) => s.pushToast);
   const location = useParkViewStore((s) =>
     s.locations.find((l) => l.id === locationId)
   );
+
+  const [privateProp, setPrivateProp] = useState<PrivatePropertyItem | null>(null);
+  const [vehicleReg, setVehicleReg] = useState('WB-02-AB-4321');
+  const [vehicleType, setVehicleType] = useState('Cars');
+  const [bookingMode, setBookingMode] = useState<'hourly' | 'daily'>('hourly');
+  const [hoursCount, setHoursCount] = useState(2);
+  const [confirmedBooking, setConfirmedBooking] = useState<PrivateBookingItem | null>(null);
+  const [myPrivateBookings, setMyPrivateBookings] = useState<PrivateBookingItem[]>([]);
+  const [bookingBusy, setBookingBusy] = useState(false);
+
+  useEffect(() => {
+    if (!location || location.category !== 'PRIVATE_PROPERTY') return;
+    void privateNetworkApi
+      .searchPrivateParking()
+      .then((res) => {
+        const match = res.properties.find(
+          (p) => p.linkedLocationId === location.id || p.id === location.id
+        );
+        if (match) setPrivateProp(match);
+      })
+      .catch(() => {});
+    void privateNetworkApi
+      .getMyPrivateBookings()
+      .then((res) => setMyPrivateBookings(res.bookings))
+      .catch(() => {});
+  }, [location]);
+
+  const handleDirectPrivateBook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!privateProp) return;
+    setBookingBusy(true);
+    try {
+      if (!getAuthToken() || (currentRole !== 'driver' && currentRole !== 'operations_manager')) {
+        const authRes = await parkViewApi.login({
+          role: 'driver',
+          identifier: '+91 98300 41290',
+          secret: '482910',
+          use_otp: true,
+        });
+        setAuthToken(authRes.access_token);
+        setSession(
+          authRes.user.role,
+          authRes.user.full_name,
+          authRes.user.id,
+          authRes.user.identifier,
+          authRes.user.face_enrolled
+        );
+      }
+      const now = Date.now();
+      const durationMs =
+        bookingMode === 'daily' ? 24 * 60 * 60 * 1000 : hoursCount * 60 * 60 * 1000;
+      const res = await privateNetworkApi.createPrivateBooking({
+        property_id: privateProp.id,
+        vehicle_reg: vehicleReg.trim().toUpperCase(),
+        vehicle_type: vehicleType,
+        booking_mode: bookingMode,
+        start_time_ms: now + 60_000,
+        end_time_ms: now + durationMs,
+      });
+      setConfirmedBooking(res.booking);
+      setMyPrivateBookings((prev) => [res.booking, ...prev]);
+      await refreshLocationsFromBackend();
+      pushToast({
+        title: 'Private Parking Confirmed!',
+        description: `PIN ${res.booking.bookingPin} • Slot ${res.booking.slotId}`,
+        tone: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Booking failed',
+        description: err instanceof Error ? err.message : 'Please sign in or try another slot.',
+        tone: 'error',
+      });
+    } finally {
+      setBookingBusy(false);
+    }
+  };
 
   if (!location) {
     return (
@@ -182,6 +267,123 @@ export const LocationDetailPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Private Parking Network Direct Online Booking + QR / PIN + Monthly Link */}
+        {location.category === 'PRIVATE_PROPERTY' && privateProp && (
+          <div className="mt-5 rounded-3xl border border-emerald-200 dark:border-emerald-800/60 bg-white dark:bg-slate-900 p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                  Verified Partner Property • {privateProp.propertyCode}
+                </p>
+                <h2 className="font-display text-lg font-bold">
+                  Instant Hourly / Daily Online Booking (Centralized by ParkView)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/driver/monthly')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+              >
+                <CalendarCheck className="h-3.5 w-3.5" /> Monthly Pass &amp; AutoCare
+              </button>
+            </div>
+
+            <form onSubmit={handleDirectPrivateBook} className="grid gap-3 sm:grid-cols-4 text-xs">
+              <input
+                type="text"
+                required
+                value={vehicleReg}
+                onChange={(e) => setVehicleReg(e.target.value)}
+                placeholder="WB-02-AB-1234"
+                className="rounded-xl border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 font-mono-tabular uppercase"
+              />
+              <select
+                value={vehicleType}
+                onChange={(e) => setVehicleType(e.target.value)}
+                className="rounded-xl border border-black/15 dark:border-white/15 bg-transparent px-3 py-2"
+              >
+                {privateProp.vehicleTypes.map((vt) => (
+                  <option key={vt} value={vt}>
+                    {vt}
+                  </option>
+                ))}
+              </select>
+              <div className="flex gap-1.5">
+                <select
+                  value={bookingMode}
+                  onChange={(e) => setBookingMode(e.target.value as 'hourly' | 'daily')}
+                  className="flex-1 rounded-xl border border-black/15 dark:border-white/15 bg-transparent px-2.5 py-2"
+                >
+                  <option value="hourly">Hourly (₹{privateProp.hourlyRate}/hr)</option>
+                  <option value="daily">Daily (₹{privateProp.dailyRate}/day)</option>
+                </select>
+                {bookingMode === 'hourly' && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={hoursCount}
+                    onChange={(e) => setHoursCount(Number(e.target.value) || 1)}
+                    className="w-16 rounded-xl border border-black/15 dark:border-white/15 bg-transparent px-2 py-2"
+                  />
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={bookingBusy}
+                className="rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {bookingBusy ? 'Booking...' : 'Pay & Confirm Slot'}
+              </button>
+            </form>
+
+            {confirmedBooking && (
+              <div className="rounded-2xl border border-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 p-4 text-xs flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <QrCode className="h-8 w-8 text-emerald-700" />
+                  <div>
+                    <p className="font-bold text-emerald-900 dark:text-emerald-200">
+                      Booking Confirmed • PIN: <span className="font-mono-tabular text-sm">{confirmedBooking.bookingPin}</span>
+                    </p>
+                    <p className="text-[#4B5262] dark:text-slate-300">
+                      Bay {confirmedBooking.slotId} • QR: {confirmedBooking.qrPayload} • Paid ₹{confirmedBooking.amountPaid}
+                    </p>
+                  </div>
+                </div>
+                {confirmedBooking.status === 'confirmed' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void privateNetworkApi
+                        .cancelPrivateBooking(confirmedBooking.id)
+                        .then((r) => setConfirmedBooking(r.booking))
+                    }
+                    className="rounded-xl border border-rose-500/40 px-3 py-1.5 font-bold text-rose-600"
+                  >
+                    Cancel Booking
+                  </button>
+                )}
+              </div>
+            )}
+
+            {myPrivateBookings.length > 0 && (
+              <div className="pt-2 border-t border-black/8 dark:border-white/10">
+                <p className="text-xs font-bold text-[#717889]">Your Private Network Bookings</p>
+                <div className="mt-2 space-y-1.5 text-xs">
+                  {myPrivateBookings.slice(0, 3).map((b) => (
+                    <div key={b.id} className="flex items-center justify-between rounded-xl bg-[#F6F5F1] dark:bg-slate-800/60 px-3 py-2">
+                      <span>
+                        PIN <strong>{b.bookingPin}</strong> • {b.vehicleReg} • {b.slotId}
+                      </span>
+                      <span className="capitalize font-semibold">{b.status}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </DriverShell>
   );

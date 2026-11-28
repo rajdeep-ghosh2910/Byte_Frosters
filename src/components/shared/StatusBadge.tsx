@@ -9,7 +9,8 @@ type BadgeVariant =
   | 'live'
   | 'event'
   | 'mall'
-  | 'govt';
+  | 'govt'
+  | 'PRIVATE_PROPERTY';
 
 interface StatusBadgeProps {
   variant: BadgeVariant;
@@ -58,6 +59,11 @@ const VARIANT_STYLES: Record<BadgeVariant, { bg: string; dot?: string; defaultLa
   govt: {
     bg: 'bg-slate-100 text-slate-800 border-slate-300',
     defaultLabel: 'Govt Zone',
+  },
+  PRIVATE_PROPERTY: {
+    bg: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    dot: 'bg-emerald-600',
+    defaultLabel: 'Private Partner',
   },
 };
 

@@ -3,8 +3,20 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
-UserRole = Literal["driver", "organizer", "mall", "government"]
-LocationCategory = Literal["mall", "event", "govt"]
+UserRole = Literal[
+    "driver",
+    "organizer",
+    "mall",
+    "government",
+    "super_admin",
+    "operations_manager",
+    "finance_manager",
+    "property_owner",
+    "parking_attendant",
+    "autocare_provider",
+    "customer",
+]
+LocationCategory = Literal["mall", "event", "govt", "PRIVATE_PROPERTY"]
 SlotStatus = Literal["available", "held", "taken", "blocked"]
 SlotSize = Literal["standard", "compact", "ev", "accessible"]
 BookingPhase = Literal["payment", "holding", "expired", "active", "completed"]

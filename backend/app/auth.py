@@ -22,9 +22,16 @@ FACE_MATCH_THRESHOLD = 0.72
 
 ROLE_DEFAULTS: Dict[UserRole, str] = {
     "driver": "Aarav Sen",
+    "customer": "Aarav Sen",
     "organizer": "Riya Chatterjee",
     "mall": "Quest Operations",
     "government": "Inspector D. Roy (KTP)",
+    "super_admin": "Vikram Bose (Super Admin)",
+    "operations_manager": "Ananya Dutta (Ops)",
+    "finance_manager": "S. Mukherjee (Finance)",
+    "property_owner": "Debashis Ghosh (Partner)",
+    "parking_attendant": "Raju Das (Attendant)",
+    "autocare_provider": "Karan AutoCare Team",
 }
 
 security = HTTPBearer(auto_error=False)

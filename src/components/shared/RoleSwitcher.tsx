@@ -21,14 +21,14 @@ export const RoleSwitcher: React.FC<{ dark?: boolean }> = ({ dark = false }) => 
 
   return (
     <div
-      className={`inline-flex items-center gap-1 rounded-2xl border p-1 ${
+      className={`flex flex-wrap items-center gap-1 rounded-2xl border p-1 ${
         dark
           ? 'border-white/15 bg-white/5 text-white'
-          : 'border-black/10 bg-white text-[#111318]'
+          : 'border-emerald-900/12 bg-white text-slate-900 shadow-2xs dark:border-emerald-500/20 dark:bg-[#111B16] dark:text-slate-200'
       }`}
       aria-label="Switch Role"
     >
-      <ArrowLeftRight className="mx-1.5 h-3.5 w-3.5 opacity-60" />
+      <ArrowLeftRight className="mx-1.5 h-3.5 w-3.5 text-emerald-700 opacity-80" />
       {ROLE_OPTIONS.map((opt) => {
         const active = role === opt.id;
         return (
@@ -42,9 +42,9 @@ export const RoleSwitcher: React.FC<{ dark?: boolean }> = ({ dark = false }) => 
             className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition ${
               active
                 ? dark
-                  ? 'bg-white text-[#111318]'
-                  : 'bg-[#111318] text-white'
-                : 'opacity-70 hover:opacity-100'
+                  ? 'bg-white text-slate-900'
+                  : 'bg-emerald-700 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'
             }`}
           >
             {opt.label}

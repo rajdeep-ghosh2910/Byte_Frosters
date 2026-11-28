@@ -3,9 +3,20 @@
  * Isolated from any backend implementation.
  */
 
-export type UserRole = 'driver' | 'organizer' | 'mall' | 'government';
+export type UserRole =
+  | 'driver'
+  | 'organizer'
+  | 'mall'
+  | 'government'
+  | 'super_admin'
+  | 'operations_manager'
+  | 'finance_manager'
+  | 'property_owner'
+  | 'parking_attendant'
+  | 'autocare_provider'
+  | 'customer';
 
-export type LocationCategory = 'mall' | 'event' | 'govt';
+export type LocationCategory = 'mall' | 'event' | 'govt' | 'PRIVATE_PROPERTY';
 
 export type SlotStatus =
   | 'available'

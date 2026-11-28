@@ -7,8 +7,8 @@ interface ParkViewLogoProps {
 }
 
 /**
- * Unifying ParkView geometric mark: a 3x3 parking-bay grid
- * where the center-right bays resolve into a crisp "P" slot pin.
+ * Unifying ParkView geometric mark: a 3x3 parking-bay grid in crisp emerald & white
+ * where the center-right bays resolve into a stylized "P" slot pin.
  */
 export const ParkViewLogo: React.FC<ParkViewLogoProps> = ({
   size = 'md',
@@ -25,32 +25,32 @@ export const ParkViewLogo: React.FC<ParkViewLogoProps> = ({
       <div
         className={`${dims} relative grid grid-cols-3 grid-rows-3 gap-0.5 rounded-xl p-1.5 ${
           tone === 'light'
-            ? 'bg-white/15 border border-white/25'
-            : 'bg-[#0E1116] border border-black/10 shadow-sm'
+            ? 'border border-white/25 bg-white/15'
+            : 'border border-emerald-700/20 bg-emerald-950 shadow-sm'
         }`}
         aria-hidden="true"
       >
         {/* Top row */}
-        <span className="rounded-[2px] bg-[#0D9488]" />
-        <span className="rounded-[2px] bg-[#0D9488]" />
-        <span className="rounded-[2px] bg-[#14B8A6]" />
+        <span className="rounded-[2px] bg-emerald-500" />
+        <span className="rounded-[2px] bg-emerald-500" />
+        <span className="rounded-[2px] bg-emerald-300" />
         {/* Middle row */}
-        <span className="rounded-[2px] bg-[#0D9488]" />
-        <span className="rounded-[2px] bg-white/15" />
-        <span className="rounded-[2px] bg-[#0D9488]" />
+        <span className="rounded-[2px] bg-emerald-500" />
+        <span className="rounded-[2px] bg-white/20" />
+        <span className="rounded-[2px] bg-emerald-500" />
         {/* Bottom row */}
-        <span className="rounded-[2px] bg-[#0D9488]" />
-        <span className="rounded-[2px] bg-white/10" />
-        <span className="rounded-[2px] bg-amber-400" />
+        <span className="rounded-[2px] bg-emerald-500" />
+        <span className="rounded-[2px] bg-white/15" />
+        <span className="rounded-[2px] bg-white" />
       </div>
 
       {showWordmark && (
         <span
           className={`font-display font-extrabold tracking-tight ${textSize} ${
-            tone === 'light' ? 'text-white' : 'text-[#111318]'
+            tone === 'light' ? 'text-white' : 'text-slate-900 dark:text-white'
           }`}
         >
-          Park<span className="text-[#0D9488]">View</span>
+          Park<span className="text-emerald-700 dark:text-emerald-400">View</span>
         </span>
       )}
     </div>
