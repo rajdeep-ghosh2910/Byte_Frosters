@@ -208,16 +208,35 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
     )
     assert att_forbidden.status_code == 403
 
+    # Fetch real PNG QR pass for confirmed booking & verify QR image scan + entry check-in
+    qr_resp = client.get(
+        f"/api/private-parking/bookings/{booking['id']}/qr",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert qr_resp.status_code == 200, qr_resp.text
+    qr_data_url = qr_resp.json()["qrImageDataUrl"]
+    assert qr_data_url.startswith("data:image/png;base64,")
+
+    scan_preview = client.post(
+        "/api/parking-sessions/scan-qr",
+        headers={"Authorization": f"Bearer {att_token}"},
+        json={"property_id": prop_id, "qr_image_b64": qr_data_url, "check_in": False},
+    )
+    assert scan_preview.status_code == 200, scan_preview.text
+    assert scan_preview.json()["verified"] is True
+    assert scan_preview.json()["decodedPayload"] == booking["qrPayload"]
+
     entry_resp = client.post(
-        "/api/parking-sessions/entry",
+        "/api/parking-sessions/scan-qr",
         headers={"Authorization": f"Bearer {att_token}"},
         json={
             "property_id": prop_id,
-            "booking_id": booking["id"],
-            "vehicle_reg": "WB02AN4821",
+            "qr_image_b64": qr_data_url,
+            "check_in": True,
         },
     )
-    assert entry_resp.status_code == 200
+    assert entry_resp.status_code == 200, entry_resp.text
+    assert entry_resp.json()["checkedIn"] is True
     session_id = entry_resp.json()["session"]["id"]
 
     exit_resp = client.post(

@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Camera,
   CarFront,
   CheckCircle2,
   ClipboardList,
@@ -10,6 +12,7 @@ import {
   QrCode,
   RefreshCw,
   Shield,
+  Upload,
 } from 'lucide-react';
 import { RolePortalShell } from '../../components/shared/RolePortalShell';
 import { getAuthToken, parkViewApi, setAuthToken } from '../../lib/api';
@@ -25,6 +28,9 @@ const ATTENDANT_NAV = [
 ];
 
 export const AttendantDashboardPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialQr = searchParams.get('qr') || '';
+
   const pushToast = useParkViewStore((s) => s.pushToast);
   const currentRole = useParkViewStore((s) => s.role);
   const setSession = useParkViewStore((s) => s.setSession);
@@ -38,11 +44,14 @@ export const AttendantDashboardPage: React.FC = () => {
 
   const hasAttendantRole = ['parking_attendant', 'super_admin', 'operations_manager', 'finance_manager'].includes(currentRole ?? '');
 
-  // Entry Gate Form
-  const [bookingPin, setBookingPin] = useState('');
+  // Entry Gate & QR Scan Form
+  const [bookingPin, setBookingPin] = useState(initialQr);
   const [vehicleReg, setVehicleReg] = useState('');
   const [slotId, setSlotId] = useState('');
   const [entryNotes, setEntryNotes] = useState('');
+  const [qrResultMsg, setQrResultMsg] = useState<string | null>(null);
+  const [scanningQr, setScanningQr] = useState(false);
+  const qrFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Incident Form
   const [incidentSeverity, setIncidentSeverity] = useState<'low' | 'medium' | 'high' | 'critical'>('medium');
@@ -128,14 +137,70 @@ export const AttendantDashboardPage: React.FC = () => {
     void initLoad();
   }, [initLoad]);
 
+  const handleScanQrTokenOrImage = async (opts: { qr_payload?: string; qr_image_b64?: string }) => {
+    setScanningQr(true);
+    setQrResultMsg(null);
+    try {
+      const res = await privateNetworkApi.scanGateQr({
+        property_id: selectedPropId || undefined,
+        qr_payload: opts.qr_payload,
+        qr_image_b64: opts.qr_image_b64,
+        vehicle_reg: vehicleReg.trim() || undefined,
+        check_in: true,
+      });
+      setQrResultMsg(res.message);
+      if (res.booking) {
+        setBookingPin(res.booking.bookingPin);
+        setVehicleReg(res.booking.vehicleReg);
+      }
+      pushToast({
+        title: res.checkedIn ? 'QR Verified & Checked In!' : 'QR Verified',
+        description: res.message,
+        tone: 'success',
+      });
+      if (res.property?.id) {
+        setSelectedPropId(res.property.id);
+        await loadPropertyState(res.property.id);
+      } else if (selectedPropId) {
+        await loadPropertyState(selectedPropId);
+      }
+    } catch (err) {
+      pushToast({
+        title: 'QR Verification Failed',
+        description: err instanceof Error ? err.message : 'Invalid or unrecognised QR pass.',
+        tone: 'error',
+      });
+    } finally {
+      setScanningQr(false);
+    }
+  };
+
+  const handleQrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        void handleScanQrTokenOrImage({ qr_image_b64: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPropId || !vehicleReg.trim()) return;
+    if (!selectedPropId) return;
+    if (!vehicleReg.trim() && bookingPin.trim()) {
+      await handleScanQrTokenOrImage({ qr_payload: bookingPin.trim() });
+      return;
+    }
+    if (!vehicleReg.trim()) return;
     try {
       const res = await privateNetworkApi.logEntry({
         property_id: selectedPropId,
         slot_id: slotId || undefined,
         booking_pin: bookingPin.trim() || undefined,
+        qr_payload: bookingPin.includes(':') || bookingPin.includes('|') ? bookingPin.trim() : undefined,
         vehicle_reg: vehicleReg.trim().toUpperCase(),
         notes: entryNotes.trim(),
       });
@@ -287,33 +352,67 @@ export const AttendantDashboardPage: React.FC = () => {
         </div>
 
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Check-in & Slot Allocation */}
+          {/* Check-in & QR Scan + Slot Allocation */}
           <form
             onSubmit={handleEntry}
             className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-slate-900 p-5 space-y-3 lg:col-span-5"
           >
-            <h2 className="flex items-center gap-2 font-display text-base font-bold">
-              <QrCode className="h-4 w-4 text-emerald-700" /> Verify Booking PIN / Register Entry
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-base font-bold">
+                <QrCode className="h-4 w-4 text-emerald-700" /> Scan Entry QR / Booking PIN
+              </h2>
+              <button
+                type="button"
+                disabled={scanningQr}
+                onClick={() => qrFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300"
+              >
+                <Upload className="h-3 w-3" /> {scanningQr ? 'Scanning...' : 'Scan QR Image'}
+              </button>
+              <input
+                ref={qrFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleQrFileChange}
+                className="hidden"
+              />
+            </div>
+
+            {qrResultMsg && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                <CheckCircle2 className="mr-1.5 inline h-4 w-4 text-emerald-700" />
+                {qrResultMsg}
+              </div>
+            )}
+
             <div>
               <label className="text-xs font-semibold text-[#4B5262] dark:text-slate-300">
-                Booking PIN or QR Token (optional for walk-in)
+                QR Token or 6-Digit Booking PIN
               </label>
-              <input
-                type="text"
-                value={bookingPin}
-                onChange={(e) => setBookingPin(e.target.value)}
-                placeholder="e.g. 481920 or PV-..."
-                className="mt-1 w-full rounded-xl border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm font-mono-tabular"
-              />
+              <div className="mt-1 flex gap-2">
+                <input
+                  type="text"
+                  value={bookingPin}
+                  onChange={(e) => setBookingPin(e.target.value)}
+                  placeholder="PARKVIEW:PV-KOL-001:... or 482190"
+                  className="flex-1 rounded-xl border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm font-mono-tabular"
+                />
+                <button
+                  type="button"
+                  disabled={scanningQr || !bookingPin.trim()}
+                  onClick={() => void handleScanQrTokenOrImage({ qr_payload: bookingPin.trim() })}
+                  className="inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  <Camera className="h-3.5 w-3.5" /> Verify &amp; Check In
+                </button>
+              </div>
             </div>
             <div>
               <label className="text-xs font-semibold text-[#4B5262] dark:text-slate-300">
-                Vehicle Registration Number *
+                Vehicle Registration Number (for walk-in entry)
               </label>
               <input
                 type="text"
-                required
                 value={vehicleReg}
                 onChange={(e) => setVehicleReg(e.target.value)}
                 placeholder="WB-02-AB-1234"

@@ -119,8 +119,18 @@ class ParkingSessionEntryRequest(BaseModel):
     slot_id: Optional[str] = None
     booking_id: Optional[str] = None
     booking_pin: Optional[str] = None
+    qr_payload: Optional[str] = None
     vehicle_reg: str = Field(..., min_length=3)
     notes: str = ""
+
+
+class QrScanRequest(BaseModel):
+    property_id: Optional[str] = None
+    qr_payload: Optional[str] = None
+    qr_image_b64: Optional[str] = None
+    vehicle_reg: Optional[str] = None
+    check_in: bool = True
+    notes: str = "QR verified at parking entry gate"
 
 
 class ParkingSessionExitRequest(BaseModel):

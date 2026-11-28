@@ -189,6 +189,22 @@ export const LoginPage: React.FC = () => {
   const [capturedFaceB64, setCapturedFaceB64] = useState<string | null>(null);
   const [cvCheck, setCvCheck] = useState<CvVerificationResult | null>(null);
   const [cvBusy, setCvBusy] = useState(false);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void parkViewApi
+      .health()
+      .then(() => {
+        if (!cancelled) setBackendOnline(true);
+      })
+      .catch(() => {
+        if (!cancelled) setBackendOnline(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -485,12 +501,28 @@ export const LoginPage: React.FC = () => {
         <header className="flex flex-wrap items-center justify-between gap-4">
           <ParkViewLogo size="md" />
           <div className="flex items-center gap-2.5">
-            <span className="rounded-full border border-emerald-900/10 bg-white px-3.5 py-1.5 font-mono-tabular text-xs font-semibold text-slate-600 shadow-2xs dark:border-emerald-500/20 dark:bg-[#111B16] dark:text-emerald-200">
-              Kolkata Edition
+            <span
+              className={`rounded-full border px-3 py-1.5 font-mono-tabular text-xs font-semibold shadow-2xs ${
+                backendOnline === false
+                  ? 'border-amber-400/60 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+                  : 'border-emerald-900/10 bg-white text-slate-600 dark:border-emerald-500/20 dark:bg-[#111B16] dark:text-emerald-200'
+              }`}
+            >
+              {backendOnline === false ? 'API Offline (:8000)' : 'Kolkata Edition'}
             </span>
             <ThemeToggle />
           </div>
         </header>
+
+        {backendOnline === false && (
+          <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100">
+            <strong>Backend Auth Server is not running on port 8000.</strong> Run{' '}
+            <code className="rounded bg-black/10 px-1.5 py-0.5 font-mono">
+              PYTHONPATH=backend backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+            </code>{' '}
+            (or <code className="rounded bg-black/10 px-1.5 py-0.5 font-mono">docker compose up -d</code>) so login authentication, QR passes, and Private Network APIs connect cleanly.
+          </div>
+        )}
 
         <div className="mt-8 grid gap-8 lg:grid-cols-12 lg:items-start">
           {/* Left: Claymorphic Role Selector (7 cols — original structure) */}

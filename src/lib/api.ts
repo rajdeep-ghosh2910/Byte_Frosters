@@ -108,12 +108,15 @@ async function apiFetch<T>(
 
   const res = await fetch(path, { ...options, headers });
   if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
+    let detail =
+      res.status >= 500
+        ? `Backend API unreachable (${res.status}). Start FastAPI server on port 8000.`
+        : `Request failed (${res.status})`;
     try {
       const body = await res.json();
       if (body?.detail) detail = String(body.detail);
     } catch {
-      // ignore json parse error
+      // ignore json parse error (e.g., Vite proxy ECONNREFUSED 500 text body)
     }
     throw new Error(detail);
   }

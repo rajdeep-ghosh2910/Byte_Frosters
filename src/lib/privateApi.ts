@@ -259,6 +259,54 @@ export const privateNetworkApi = {
       body: JSON.stringify({ reason }),
     }),
 
+  getQrGenerate: (payload: string) =>
+    privFetch<{ payload: string; qrImageDataUrl: string }>(
+      `/api/qr/generate?payload=${encodeURIComponent(payload)}`
+    ),
+
+  getPrivateBookingQr: (bookingId: string) =>
+    privFetch<{
+      booking: PrivateBookingItem;
+      propertyCode: string | null;
+      propertyName: string | null;
+      bookingPin: string;
+      qrPayload: string;
+      qrImageDataUrl: string;
+    }>(`/api/private-parking/bookings/${bookingId}/qr`),
+
+  getStandardBookingQr: (bookingId: string) =>
+    privFetch<{
+      bookingId: string;
+      privateBookingId?: string | null;
+      locationId?: string;
+      locationName?: string;
+      slotId?: string;
+      bookingPin: string;
+      qrPayload: string;
+      qrImageDataUrl: string;
+    }>(`/api/v1/bookings/${bookingId}/qr`),
+
+  scanGateQr: (payload: {
+    property_id?: string;
+    qr_payload?: string;
+    qr_image_b64?: string;
+    vehicle_reg?: string;
+    check_in?: boolean;
+    notes?: string;
+  }) =>
+    privFetch<{
+      verified: boolean;
+      checkedIn: boolean;
+      decodedPayload: string;
+      booking?: PrivateBookingItem;
+      property?: PrivatePropertyItem | null;
+      session?: ParkingSessionItem;
+      message: string;
+    }>('/api/parking-sessions/scan-qr', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   listAttendants: () => privFetch<{ attendants: AttendantItem[] }>('/api/attendants'),
 
   createAttendant: (payload: Record<string, unknown>) =>

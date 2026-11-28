@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import JWT_ALGORITHM, JWT_SECRET, TOKEN_TTL_SECONDS
@@ -64,7 +64,7 @@ async def authenticate_user(
     norm_ident = identifier.strip()
     stmt = select(UserModel).where(
         UserModel.role == role,
-        UserModel.identifier == norm_ident,
+        func.lower(UserModel.identifier) == norm_ident.lower(),
     )
     row = await session.scalar(stmt)
 
@@ -168,7 +168,7 @@ async def register_user(
 
     stmt = select(UserModel).where(
         UserModel.role == role,
-        UserModel.identifier == norm_ident,
+        func.lower(UserModel.identifier) == norm_ident.lower(),
     )
     row = await session.scalar(stmt)
     if row is None:
@@ -241,7 +241,7 @@ async def verify_face_login(
     row = await session.scalar(
         select(UserModel).where(
             UserModel.role == role,
-            UserModel.identifier == norm_ident,
+            func.lower(UserModel.identifier) == norm_ident.lower(),
         )
     )
 

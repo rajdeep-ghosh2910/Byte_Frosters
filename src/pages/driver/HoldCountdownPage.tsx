@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -17,6 +17,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
+import { privateNetworkApi } from '../../lib/privateApi';
 import { useParkViewStore } from '../../store/useParkViewStore';
 
 /**
@@ -40,8 +41,33 @@ export const HoldCountdownPage: React.FC = () => {
   const pushToast = useParkViewStore((s) => s.pushToast);
 
   const [demoExtraMinutes, setDemoExtraMinutes] = useState(0);
+  const [entryQr, setEntryQr] = useState<{
+    qrPayload: string;
+    bookingPin: string;
+    qrImageDataUrl: string;
+  } | null>(null);
 
   const bookedLoc = locations.find((l) => l.id === activeBooking?.locationId);
+
+  useEffect(() => {
+    if (!activeBooking || activeBooking.phase !== 'holding') return;
+    let cancelled = false;
+    void privateNetworkApi
+      .getStandardBookingQr(activeBooking.id)
+      .then((res) => {
+        if (!cancelled) {
+          setEntryQr({
+            qrPayload: res.qrPayload,
+            bookingPin: res.bookingPin,
+            qrImageDataUrl: res.qrImageDataUrl,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBooking?.id, activeBooking?.phase]);
 
   if (!activeBooking) {
     return (
@@ -245,20 +271,53 @@ export const HoldCountdownPage: React.FC = () => {
 
                 {/* Scannable Entry Pass QR Code */}
                 <div className="rounded-3xl border border-black/10 bg-[#FAF9F6] p-5 text-center">
-                  <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-2xl bg-white p-3 shadow-sm border border-black/8">
-                    <div className="relative h-full w-full bg-[radial-gradient(#111318_2px,transparent_2px)] [background-size:12px_12px] flex items-center justify-center">
-                      <div className="absolute inset-2 border-4 border-[#111318] rounded-lg pointer-events-none" />
-                      <div className="h-8 w-8 rounded-lg bg-[#0D9488] flex items-center justify-center text-white font-black text-xs shadow-md">
-                        PV
+                  <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-2xl bg-white p-2 shadow-sm border border-black/8">
+                    {entryQr?.qrImageDataUrl ? (
+                      <img
+                        src={entryQr.qrImageDataUrl}
+                        alt={`Parking Entry QR ${entryQr.bookingPin}`}
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <div className="relative h-full w-full bg-[radial-gradient(#111318_2px,transparent_2px)] [background-size:12px_12px] flex items-center justify-center">
+                        <div className="absolute inset-2 border-4 border-[#111318] rounded-lg pointer-events-none" />
+                        <div className="h-8 w-8 rounded-lg bg-[#0D9488] flex items-center justify-center text-white font-black text-xs shadow-md">
+                          PV
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                   <p className="mt-3 font-mono-tabular text-xs font-bold tracking-widest text-[#111318]">
-                    {bookingCode}
+                    {entryQr ? `PIN ${entryQr.bookingPin} • ${bookingCode}` : bookingCode}
                   </p>
+                  {entryQr && (
+                    <p className="mt-1 font-mono-tabular text-[11px] text-[#4B5262] break-all">
+                      {entryQr.qrPayload}
+                    </p>
+                  )}
                   <p className="mt-0.5 text-[11px] text-[#717889]">
-                    Scan this QR at the boom barrier scanner to enter
+                    Scan this QR at the boom barrier or attendant gate scanner to enter
                   </p>
+                  {entryQr && (
+                    <div className="mt-3 flex flex-wrap justify-center gap-2">
+                      <a
+                        href={entryQr.qrImageDataUrl}
+                        download={`parkview-gate-qr-${entryQr.bookingPin}.png`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-emerald-700/30 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Save QR
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/attendant?qr=${encodeURIComponent(entryQr.qrPayload)}`)
+                        }
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                      >
+                        Scan at Gate →
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 

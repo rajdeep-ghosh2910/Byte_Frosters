@@ -1083,11 +1083,33 @@ class PrivateNetworkService:
         booking: Optional[PrivateBookingModel] = None
         if payload.booking_id:
             booking = await session.get(PrivateBookingModel, payload.booking_id)
-        elif payload.booking_pin:
+        elif getattr(payload, "qr_payload", None):
+            qr_tok = payload.qr_payload.strip()
             booking = await session.scalar(
                 select(PrivateBookingModel).where(
                     PrivateBookingModel.property_id == prop.id,
-                    PrivateBookingModel.booking_pin == payload.booking_pin.strip(),
+                    PrivateBookingModel.qr_payload == qr_tok,
+                    PrivateBookingModel.status == "confirmed",
+                )
+            )
+            if not booking:
+                pin_candidate = qr_tok.split(":")[-1].split("|")[-1].strip()
+                booking = await session.scalar(
+                    select(PrivateBookingModel).where(
+                        PrivateBookingModel.property_id == prop.id,
+                        PrivateBookingModel.booking_pin == pin_candidate,
+                        PrivateBookingModel.status == "confirmed",
+                    )
+                )
+        elif payload.booking_pin:
+            pin_or_qr = payload.booking_pin.strip()
+            booking = await session.scalar(
+                select(PrivateBookingModel).where(
+                    PrivateBookingModel.property_id == prop.id,
+                    (
+                        (PrivateBookingModel.booking_pin == pin_or_qr)
+                        | (PrivateBookingModel.qr_payload == pin_or_qr)
+                    ),
                     PrivateBookingModel.status == "confirmed",
                 )
             )

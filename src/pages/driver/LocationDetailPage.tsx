@@ -5,6 +5,8 @@ import {
   ArrowRight,
   CalendarCheck,
   Clock,
+  Copy,
+  Download,
   Footprints,
   MapPin,
   Navigation,
@@ -49,8 +51,24 @@ export const LocationDetailPage: React.FC = () => {
   const [bookingMode, setBookingMode] = useState<'hourly' | 'daily'>('hourly');
   const [hoursCount, setHoursCount] = useState(2);
   const [confirmedBooking, setConfirmedBooking] = useState<PrivateBookingItem | null>(null);
+  const [confirmedQrUrl, setConfirmedQrUrl] = useState<string | null>(null);
   const [myPrivateBookings, setMyPrivateBookings] = useState<PrivateBookingItem[]>([]);
   const [bookingBusy, setBookingBusy] = useState(false);
+
+  const loadQrForBooking = async (booking: PrivateBookingItem) => {
+    setConfirmedBooking(booking);
+    try {
+      const qrRes = await privateNetworkApi.getPrivateBookingQr(booking.id);
+      setConfirmedQrUrl(qrRes.qrImageDataUrl);
+    } catch {
+      try {
+        const fb = await privateNetworkApi.getQrGenerate(booking.qrPayload);
+        setConfirmedQrUrl(fb.qrImageDataUrl);
+      } catch {
+        setConfirmedQrUrl(null);
+      }
+    }
+  };
 
   useEffect(() => {
     if (!location || location.category !== 'PRIVATE_PROPERTY') return;
@@ -103,6 +121,7 @@ export const LocationDetailPage: React.FC = () => {
       });
       setConfirmedBooking(res.booking);
       setMyPrivateBookings((prev) => [res.booking, ...prev]);
+      await loadQrForBooking(res.booking);
       await refreshLocationsFromBackend();
       pushToast({
         title: 'Private Parking Confirmed!',
@@ -341,31 +360,79 @@ export const LocationDetailPage: React.FC = () => {
             </form>
 
             {confirmedBooking && (
-              <div className="rounded-2xl border border-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 p-4 text-xs flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <QrCode className="h-8 w-8 text-emerald-700" />
-                  <div>
-                    <p className="font-bold text-emerald-900 dark:text-emerald-200">
-                      Booking Confirmed • PIN: <span className="font-mono-tabular text-sm">{confirmedBooking.bookingPin}</span>
+              <div className="rounded-2xl border border-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 p-4 text-xs flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-4">
+                  {confirmedQrUrl ? (
+                    <img
+                      src={confirmedQrUrl}
+                      alt={`Entry QR Pass ${confirmedBooking.bookingPin}`}
+                      className="h-28 w-28 rounded-xl border border-emerald-200 bg-white p-1.5 shadow-sm"
+                    />
+                  ) : (
+                    <div className="flex h-28 w-28 items-center justify-center rounded-xl border border-emerald-200 bg-white">
+                      <QrCode className="h-10 w-10 text-emerald-700" />
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <p className="font-bold text-sm text-emerald-900 dark:text-emerald-200">
+                      Booking Confirmed • Entry PIN:{' '}
+                      <span className="font-mono-tabular">{confirmedBooking.bookingPin}</span>
                     </p>
                     <p className="text-[#4B5262] dark:text-slate-300">
-                      Bay {confirmedBooking.slotId} • QR: {confirmedBooking.qrPayload} • Paid ₹{confirmedBooking.amountPaid}
+                      Bay <strong>{confirmedBooking.slotId}</strong> • Vehicle{' '}
+                      <strong>{confirmedBooking.vehicleReg}</strong> • Paid ₹{confirmedBooking.amountPaid}
+                    </p>
+                    <p className="font-mono-tabular text-[11px] text-emerald-800 dark:text-emerald-300">
+                      QR Token: {confirmedBooking.qrPayload}
+                    </p>
+                    <p className="text-[11px] text-[#717889]">
+                      Show this QR at the parking entry gate for instant attendant check-in.
                     </p>
                   </div>
                 </div>
-                {confirmedBooking.status === 'confirmed' && (
+                <div className="flex flex-wrap gap-2">
+                  {confirmedQrUrl && (
+                    <a
+                      href={confirmedQrUrl}
+                      download={`parkview-entry-${confirmedBooking.bookingPin}.png`}
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-600/40 bg-white dark:bg-slate-900 px-3 py-1.5 font-bold text-emerald-800 dark:text-emerald-300"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Save QR
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(confirmedBooking.qrPayload);
+                      pushToast({ title: 'QR token copied', tone: 'info' });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-slate-900 px-3 py-1.5 font-bold"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Copy Token
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
-                      void privateNetworkApi
-                        .cancelPrivateBooking(confirmedBooking.id)
-                        .then((r) => setConfirmedBooking(r.booking))
+                      navigate(`/attendant?qr=${encodeURIComponent(confirmedBooking.qrPayload)}`)
                     }
-                    className="rounded-xl border border-rose-500/40 px-3 py-1.5 font-bold text-rose-600"
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 font-bold text-white hover:bg-emerald-800"
                   >
-                    Cancel Booking
+                    Scan at Entry Gate →
                   </button>
-                )}
+                  {confirmedBooking.status === 'confirmed' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void privateNetworkApi
+                          .cancelPrivateBooking(confirmedBooking.id)
+                          .then((r) => setConfirmedBooking(r.booking))
+                      }
+                      className="rounded-xl border border-rose-500/40 px-3 py-1.5 font-bold text-rose-600"
+                    >
+                      Cancel Booking
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -373,12 +440,21 @@ export const LocationDetailPage: React.FC = () => {
               <div className="pt-2 border-t border-black/8 dark:border-white/10">
                 <p className="text-xs font-bold text-[#717889]">Your Private Network Bookings</p>
                 <div className="mt-2 space-y-1.5 text-xs">
-                  {myPrivateBookings.slice(0, 3).map((b) => (
-                    <div key={b.id} className="flex items-center justify-between rounded-xl bg-[#F6F5F1] dark:bg-slate-800/60 px-3 py-2">
+                  {myPrivateBookings.slice(0, 4).map((b) => (
+                    <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F6F5F1] dark:bg-slate-800/60 px-3 py-2">
                       <span>
                         PIN <strong>{b.bookingPin}</strong> • {b.vehicleReg} • {b.slotId}
                       </span>
-                      <span className="capitalize font-semibold">{b.status}</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void loadQrForBooking(b)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 font-bold text-emerald-700 dark:text-emerald-300"
+                        >
+                          <QrCode className="h-3 w-3" /> Entry QR
+                        </button>
+                        <span className="capitalize font-semibold">{b.status}</span>
+                      </div>
                     </div>
                   ))}
                 </div>

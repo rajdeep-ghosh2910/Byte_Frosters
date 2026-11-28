@@ -186,28 +186,35 @@ async def init_db_and_seed() -> None:
                     )
                 )
 
-        user_count = await session.scalar(select(func.count(UserModel.id)))
-        if not user_count:
-            now_ms = int(time.time() * 1000)
-            demo_accounts = [
-                ("driver", "+91 98300 41290", "Aarav Sen", "482910"),
-                ("driver", "aarav.sen@kolkata.in", "Aarav Sen", "482910"),
-                ("organizer", "+91 98300 41290", "Riya Chatterjee", "482910"),
-                ("organizer", "riya@milanmela.in", "Riya Chatterjee", "482910"),
-                ("mall", "+91 98300 41290", "Quest Operations", "482910"),
-                ("mall", "ops@questmall.in", "Quest Operations", "482910"),
-                ("government", "+91 98300 41290", "Inspector D. Roy (KTP)", "482910"),
-                ("government", "inspector.roy@ktp.gov.in", "Inspector D. Roy (KTP)", "482910"),
-                ("super_admin", "admin@parkview.in", "Vikram Bose (Super Admin)", "482910"),
-                ("operations_manager", "ops@parkview.in", "Ananya Dutta (Ops)", "482910"),
-                ("finance_manager", "finance@parkview.in", "S. Mukherjee (Finance)", "482910"),
-                ("property_owner", "partner@parkview.in", "Debashis Ghosh (Partner)", "482910"),
-                ("parking_attendant", "attendant@parkview.in", "Raju Das (Attendant)", "482910"),
-                ("autocare_provider", "autocare@parkview.in", "Karan AutoCare Team", "482910"),
-            ]
-            for role, ident, name, pw in demo_accounts:
-                k = f"{role}:{ident.strip().lower()}"
-                uid = f"usr-{hashlib.sha1(k.encode('utf-8')).hexdigest()[:10]}"
+        now_ms = int(time.time() * 1000)
+        demo_accounts = [
+            ("driver", "+91 98300 41290", "Aarav Sen", "482910"),
+            ("driver", "aarav.sen@kolkata.in", "Aarav Sen", "482910"),
+            ("organizer", "+91 98300 41290", "Riya Chatterjee", "482910"),
+            ("organizer", "riya@milanmela.in", "Riya Chatterjee", "482910"),
+            ("mall", "+91 98300 41290", "Quest Operations", "482910"),
+            ("mall", "ops@questmall.in", "Quest Operations", "482910"),
+            ("government", "+91 98300 41290", "Inspector D. Roy (KTP)", "482910"),
+            ("government", "inspector.roy@ktp.gov.in", "Inspector D. Roy (KTP)", "482910"),
+            ("super_admin", "admin@parkview.in", "Vikram Bose (Super Admin)", "482910"),
+            ("operations_manager", "ops@parkview.in", "Ananya Dutta (Ops)", "482910"),
+            ("finance_manager", "finance@parkview.in", "S. Mukherjee (Finance)", "482910"),
+            ("property_owner", "partner@parkview.in", "Debashis Ghosh (Partner)", "482910"),
+            ("parking_attendant", "attendant@parkview.in", "Raju Das (Attendant)", "482910"),
+            ("autocare_provider", "autocare@parkview.in", "Karan AutoCare Team", "482910"),
+        ]
+        for role, ident, name, pw in demo_accounts:
+            k = f"{role}:{ident.strip().lower()}"
+            uid = f"usr-{hashlib.sha1(k.encode('utf-8')).hexdigest()[:10]}"
+            existing_user = await session.get(UserModel, uid)
+            if existing_user is None:
+                existing_user = await session.scalar(
+                    select(UserModel).where(
+                        UserModel.role == role,
+                        func.lower(UserModel.identifier) == ident.strip().lower(),
+                    )
+                )
+            if existing_user is None:
                 demo_face = generate_demo_face_image(f"{role}:{name}")
                 cv_info = analyze_face_image(demo_face)
                 session.add(
@@ -226,18 +233,20 @@ async def init_db_and_seed() -> None:
                     )
                 )
                 if role == "driver" and ident == "+91 98300 41290":
-                    session.add(
-                        WalletTransactionModel(
-                            id="txn-seed-101",
-                            user_id=uid,
-                            title="UPI Wallet Initialized",
-                            subtitle="aarav.sen@okaxis • Ready",
-                            amount=840,
-                            txn_type="credit",
-                            timestamp_label="Initial balance",
-                            created_at_ms=now_ms,
+                    existing_txn = await session.get(WalletTransactionModel, "txn-seed-101")
+                    if existing_txn is None:
+                        session.add(
+                            WalletTransactionModel(
+                                id="txn-seed-101",
+                                user_id=uid,
+                                title="UPI Wallet Initialized",
+                                subtitle="aarav.sen@okaxis • Ready",
+                                amount=840,
+                                txn_type="credit",
+                                timestamp_label="Initial balance",
+                                created_at_ms=now_ms,
+                            )
                         )
-                    )
 
         plan_count = await session.scalar(select(func.count(SubscriptionPlanModel.id)))
         if not plan_count:
