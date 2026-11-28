@@ -2,13 +2,14 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftRight } from 'lucide-react';
 import { useParkViewStore } from '../../store/useParkViewStore';
+import { parkViewApi, setAuthToken } from '../../lib/api';
 import { UserRole } from '../../types/parking';
 
-const ROLE_OPTIONS: { id: UserRole; label: string; route: string }[] = [
-  { id: 'driver', label: 'Driver', route: '/driver' },
-  { id: 'organizer', label: 'Organizer', route: '/organizer' },
-  { id: 'mall', label: 'Mall', route: '/mall' },
-  { id: 'government', label: 'Govt', route: '/government' },
+const ROLE_OPTIONS: { id: UserRole; label: string; route: string; ident: string }[] = [
+  { id: 'driver', label: 'Driver', route: '/driver', ident: '+91 98300 41290' },
+  { id: 'organizer', label: 'Organizer', route: '/organizer', ident: 'riya@milanmela.in' },
+  { id: 'mall', label: 'Mall', route: '/mall', ident: 'ops@questmall.in' },
+  { id: 'government', label: 'Govt', route: '/government', ident: 'inspector.roy@ktp.gov.in' },
 ];
 
 /**
@@ -36,8 +37,29 @@ export const RoleSwitcher: React.FC<{ dark?: boolean }> = ({ dark = false }) => 
             key={opt.id}
             type="button"
             onClick={() => {
-              setSession(opt.id, `${opt.label} Demo`);
-              navigate(opt.route);
+              void parkViewApi
+                .login({
+                  role: opt.id,
+                  identifier: opt.ident,
+                  secret: '482910',
+                  use_otp: true,
+                })
+                .then((res) => {
+                  setAuthToken(res.access_token);
+                  setSession(
+                    res.user.role,
+                    res.user.full_name,
+                    res.user.id,
+                    res.user.identifier,
+                    res.user.face_enrolled
+                  );
+                })
+                .catch(() => {
+                  setSession(opt.id, `${opt.label} Demo`);
+                })
+                .finally(() => {
+                  navigate(opt.route);
+                });
             }}
             className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition ${
               active

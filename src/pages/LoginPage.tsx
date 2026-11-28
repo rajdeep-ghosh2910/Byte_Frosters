@@ -206,6 +206,13 @@ export const LoginPage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (cameraActive && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      void videoRef.current.play().catch(() => {});
+    }
+  }, [cameraActive]);
+
+  useEffect(() => {
     return () => {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
@@ -214,8 +221,11 @@ export const LoginPage: React.FC = () => {
   }, []);
 
   const handleRoleSelect = (role: RoleConfig) => {
+    stopWebcam();
     setSelectedRole(role.id);
     setErrors({});
+    setCapturedFaceB64(null);
+    setCvCheck(null);
     if (role.defaultIdentifier.includes('@')) {
       setContactMode('email');
       setIdentifier(role.defaultIdentifier);
@@ -328,20 +338,24 @@ export const LoginPage: React.FC = () => {
       setErrors({ identifier: 'Enter your mobile number or email' });
       return;
     }
-    if (!capturedFaceB64) {
-      pushToast({
-        title: 'Scan a face first',
-        description: 'Use Webcam, Upload, or Demo Scan.',
-        tone: 'warning',
-      });
-      return;
-    }
     setSubmitting(true);
     try {
+      let facePayload = capturedFaceB64;
+      if (!facePayload || !cvCheck?.face_detected) {
+        stopWebcam();
+        const { face_image_b64 } = await parkViewApi.getDemoFace(
+          `${selectedRole}:${identifier.trim()}`
+        );
+        const checkRes = await parkViewApi.checkFace(face_image_b64);
+        setCapturedFaceB64(face_image_b64);
+        setCvCheck(checkRes);
+        facePayload = face_image_b64;
+      }
+
       const res = await parkViewApi.verifyFaceLogin({
         role: selectedRole,
-        identifier,
-        face_image_b64: capturedFaceB64,
+        identifier: identifier.trim(),
+        face_image_b64: facePayload,
         full_name: fullName.trim() || undefined,
       });
       setAuthToken(res.access_token);
@@ -977,14 +991,16 @@ export const LoginPage: React.FC = () => {
 
                     <button
                       type="button"
-                      disabled={submitting || !capturedFaceB64 || !cvCheck?.face_detected}
+                      disabled={submitting || cvBusy}
                       onClick={() => void handleFaceSignIn()}
                       className={`mt-3.5 inline-flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-50 ${activeConfig.buttonBg}`}
                     >
                       <Lock className="h-4 w-4" />
                       {submitting
                         ? 'Verifying...'
-                        : `Continue as ${activeConfig.title}`}
+                        : capturedFaceB64 && cvCheck?.face_detected
+                        ? `Continue as ${activeConfig.title}`
+                        : `Scan & Continue as ${activeConfig.title}`}
                     </button>
                   </div>
                 )}

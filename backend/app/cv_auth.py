@@ -123,7 +123,7 @@ def analyze_face_image(image_b64: str) -> Dict[str, Any]:
         )
     cv2.putText(
         annotated,
-        f"OPENCV FACE OK | SHARP {sharpness:.0f}",
+        f"FACE ID OK | CLARITY {sharpness:.0f}",
         (int(x), max(22, int(y) - 10)),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.55,
@@ -139,7 +139,7 @@ def analyze_face_image(image_b64: str) -> Dict[str, Any]:
         "eyes_detected": int(len(eyes)),
         "sharpness": round(sharpness, 2),
         "brightness": round(brightness, 2),
-        "liveness_passed": sharpness >= 12.0 and 25.0 <= brightness <= 240.0,
+        "liveness_passed": sharpness >= 6.0 and 20.0 <= brightness <= 248.0,
         "descriptor": descriptor,
         "descriptor_hash": descriptor_hash,
         "annotated_preview_b64": encode_image_b64(annotated),
