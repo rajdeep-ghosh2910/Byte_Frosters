@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, CheckCircle2, Clock, Lock, QrCode } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, QrCode } from 'lucide-react';
 
 interface PricingBreakdownProps {
   ratePerHour: number;
@@ -107,11 +107,11 @@ export const PricingBreakdown: React.FC<PricingBreakdownProps> = ({
               <span className="font-bold">Overtime Policy:</span> If parking time extends beyond {durationHours} hour{durationHours > 1 ? 's' : ''}, extra stay will be charged at <strong>₹{ratePerHour}/hr</strong> automatically when exiting.
             </div>
           </div>
-          {/* Strict no-cancellation rule */}
-          <div className="flex items-start gap-2 text-rose-900 rounded-xl bg-rose-50 p-2.5 border border-rose-200">
-            <Lock className="mt-0.5 h-4 w-4 text-rose-700 shrink-0" />
+          {/* Advance booking cancellation fee rule */}
+          <div className="flex items-start gap-2 text-slate-800 rounded-xl bg-slate-100 p-2.5 border border-black/10">
+            <Clock className="mt-0.5 h-4 w-4 text-slate-600 shrink-0" />
             <div>
-              <span className="font-bold">No Cancellation:</span> Once confirmed, tickets cannot be cancelled or refunded under any circumstances.
+              <span className="font-bold">Cancellation Policy:</span> Advance bookings can be cancelled before entry; a <strong>25% cancellation fee</strong> applies and the remaining <strong>75% is refunded immediately</strong> to your ParkView Wallet.
             </div>
           </div>
         </div>

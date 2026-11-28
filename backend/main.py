@@ -123,12 +123,15 @@ def open_video():
     global video, frame_number
 
     if video is not None:
-        video.release()
+        try:
+            video.release()
+        except Exception:
+            pass
 
-    video = cv2.VideoCapture(str(VIDEO_PATH))
-
-    if not video.isOpened():
-        raise RuntimeError("Could not open parking sample video")
+    if VIDEO_PATH.exists():
+        video = cv2.VideoCapture(str(VIDEO_PATH))
+    else:
+        video = None
 
     frame_number = 0
 
@@ -139,25 +142,36 @@ def get_next_frame():
     if video is None or not video.isOpened():
         open_video()
 
-    success, frame = video.read()
-
-    # Restart video when it reaches the end
-    if not success:
-        open_video()
+    success = False
+    frame = None
+    if video is not None and video.isOpened():
         success, frame = video.read()
+        # Restart video when it reaches the end
+        if not success:
+            open_video()
+            if video is not None and video.isOpened():
+                success, frame = video.read()
 
-    if not success:
-        raise RuntimeError("Could not read a video frame")
+    if not success or frame is None:
+        import numpy as np
+        frame = np.full((720, 1280, 3), (70, 75, 72), dtype=np.uint8)
+        for i, s in enumerate(slots):
+            x, y, w, h = s["x"], s["y"], s["w"], s["h"]
+            cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 255), 2)
+            if (i + (frame_number // 30)) % 2 == 0:
+                cv2.rectangle(frame, (x + 5, y + 5), (x + w - 5, y + h - 5), (40, 120, 200), -1)
 
     current_frame = frame_number
-    fps = video.get(cv2.CAP_PROP_FPS)
-
-    if fps <= 0:
-        fps = 30
+    fps = 30
+    if video is not None and video.isOpened():
+        fps_val = video.get(cv2.CAP_PROP_FPS)
+        if fps_val > 0:
+            fps = fps_val
 
     # Move ahead for the next API request
     frame_number += FRAMES_TO_SKIP
-    video.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
+    if video is not None and video.isOpened():
+        video.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
 
     return frame, current_frame, fps
 

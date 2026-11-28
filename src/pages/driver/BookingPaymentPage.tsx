@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -16,6 +16,7 @@ import {
   Smartphone,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { PricingBreakdown } from '../../components/shared/PricingBreakdown';
@@ -44,12 +45,18 @@ const TIME_SLOTS = [
  */
 export const BookingPaymentPage: React.FC = () => {
   const { locationId } = useParams<{ locationId: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const activeBooking = useParkViewStore((s) => s.activeBooking);
   const confirmMockPayment = useParkViewStore((s) => s.confirmMockPayment);
   const walletBalance = useParkViewStore((s) => s.walletBalance);
   const topUpWallet = useParkViewStore((s) => s.topUpWallet);
+
+  // Booking mode: Advance vs Tatkal (Nearby <= 1km)
+  const [isTatkalMode, setIsTatkalMode] = useState(
+    searchParams.get('mode') === 'tatkal'
+  );
 
   // Advance booking state
   const [selectedDate, setSelectedDate] = useState(DATES[0]);
@@ -168,8 +175,12 @@ export const BookingPaymentPage: React.FC = () => {
       }
 
       await confirmMockPayment(method, {
-        bookingDate: `${selectedDate.label}, ${selectedDate.sub}`,
-        timeSlot: `${selectedSlotTime} – ${durationHours} hrs`,
+        bookingDate: isTatkalMode
+          ? 'Today (⚡ Tatkal Instant)'
+          : `${selectedDate.label}, ${selectedDate.sub}`,
+        timeSlot: isTatkalMode
+          ? `Immediate Arrival • 15m Grace (${durationHours} hrs)`
+          : `${selectedSlotTime} – ${durationHours} hrs`,
         durationHours,
         vehicleNumber: vehicleNumber.toUpperCase().trim(),
         totalAmount,
@@ -201,83 +212,152 @@ export const BookingPaymentPage: React.FC = () => {
           <ArrowLeft className="h-4 w-4" /> Change Bay
         </button>
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="font-mono-tabular text-xs font-bold uppercase tracking-wider text-[#0D9488]">
-              Advance Ticket Booking
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono-tabular text-xs font-bold uppercase tracking-wider text-[#0D9488]">
+                {isTatkalMode ? '⚡ Tatkal Instant Allocation' : '📅 Advance Ticket Booking'}
+              </span>
+              {isTatkalMode && (
+                <span className="rounded-full bg-amber-400 px-2 py-0.2 text-[10px] font-black uppercase text-amber-950">
+                  ≤1km Vicinity
+                </span>
+              )}
+            </div>
             <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#111318] sm:text-3xl">
-              Book Your Parking Ticket
+              {isTatkalMode ? 'Tatkal Instant Parking Checkout' : 'Book Your Parking Ticket'}
             </h1>
           </div>
-          <div className="rounded-2xl bg-teal-50 px-3.5 py-1.5 text-xs font-bold text-[#0D9488]">
-            Bay {activeBooking.slotId} • {activeBooking.locationName}
+          <div className="flex items-center gap-2">
+            <div className="rounded-2xl bg-teal-50 px-3.5 py-1.5 text-xs font-bold text-[#0D9488]">
+              Bay {activeBooking.slotId} • {activeBooking.locationName}
+            </div>
           </div>
+        </div>
+
+        {/* Tatkal vs Advance Switcher Bar */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white p-2 shadow-xs">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsTatkalMode(false)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                !isTatkalMode
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              📅 Advance Booking
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsTatkalMode(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition ${
+                isTatkalMode
+                  ? 'bg-amber-500 text-slate-950 shadow-md ring-2 ring-amber-400'
+                  : 'bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5 fill-slate-950" />
+              <span>⚡ Tatkal (Nearby ≤1km)</span>
+            </button>
+          </div>
+          <span className="text-[11px] text-slate-500 font-medium">
+            {isTatkalMode
+              ? '⚡ Immediate 15-minute entry hold for drivers within 1km'
+              : '📅 Reserve your spot hours or days in advance'}
+          </span>
         </div>
 
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
           {/* Left Column: Date, Time & Vehicle Selection */}
           <div className="space-y-5 lg:col-span-7">
-            {/* 1. Date Selection */}
-            <div className="spatial-layer rounded-3xl p-5">
-              <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#717889]">
-                <Calendar className="h-4 w-4 text-[#0D9488]" />
-                1. Select Booking Date
-              </label>
-              <div className="mt-3 grid grid-cols-4 gap-2">
-                {DATES.map((d) => {
-                  const isSelected = selectedDate.id === d.id;
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => setSelectedDate(d)}
-                      className={`flex flex-col items-center justify-center rounded-2xl p-2.5 text-center transition ${
-                        isSelected
-                          ? 'bg-[#111318] text-white shadow-md'
-                          : 'border border-black/10 bg-white text-[#4B5262] hover:bg-[#ECEAE3]'
-                      }`}
-                    >
-                      <span className="text-xs font-bold">{d.label}</span>
-                      <span
-                        className={`text-[11px] ${
-                          isSelected ? 'text-teal-300' : 'text-[#717889]'
-                        }`}
-                      >
-                        {d.sub}
-                      </span>
-                    </button>
-                  );
-                })}
+            {isTatkalMode ? (
+              /* ── Tatkal Instant Arrival Card ── */
+              <div className="spatial-layer rounded-3xl p-5 border-2 border-amber-400 bg-amber-50/60">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-500 text-slate-950">
+                    <Zap className="h-6 w-6 fill-slate-950" />
+                  </div>
+                  <div>
+                    <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase text-amber-950">
+                      ⚡ 1km Vicinity Tatkal Confirmed
+                    </span>
+                    <h3 className="mt-1 font-display text-base font-bold text-slate-900">
+                      Immediate Arrival • 15-Min Entry Grace
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                      You are within 1km of {activeBooking.locationName}. Bay{' '}
+                      <strong>{activeBooking.slotId}</strong> is allocated immediately so you don&apos;t have to roam around.
+                      Just drive to the entry gate and scan your ticket.
+                    </p>
+                  </div>
+                </div>
               </div>
-            </div>
+            ) : (
+              <>
+                {/* 1. Date Selection */}
+                <div className="spatial-layer rounded-3xl p-5">
+                  <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#717889]">
+                    <Calendar className="h-4 w-4 text-[#0D9488]" />
+                    1. Select Booking Date
+                  </label>
+                  <div className="mt-3 grid grid-cols-4 gap-2">
+                    {DATES.map((d) => {
+                      const isSelected = selectedDate.id === d.id;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => setSelectedDate(d)}
+                          className={`flex flex-col items-center justify-center rounded-2xl p-2.5 text-center transition ${
+                            isSelected
+                              ? 'bg-[#111318] text-white shadow-md'
+                              : 'border border-black/10 bg-white text-[#4B5262] hover:bg-[#ECEAE3]'
+                          }`}
+                        >
+                          <span className="text-xs font-bold">{d.label}</span>
+                          <span
+                            className={`text-[11px] ${
+                              isSelected ? 'text-teal-300' : 'text-[#717889]'
+                            }`}
+                          >
+                            {d.sub}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-            {/* 2. Arrival Time Slot */}
-            <div className="spatial-layer rounded-3xl p-5">
-              <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#717889]">
-                <Clock className="h-4 w-4 text-[#0D9488]" />
-                2. Select Arrival Time
-              </label>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {TIME_SLOTS.map((t) => {
-                  const isSelected = selectedSlotTime === t;
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setSelectedSlotTime(t)}
-                      className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                        isSelected
-                          ? 'bg-[#0D9488] text-white shadow-sm'
-                          : 'border border-black/10 bg-white text-[#4B5262] hover:bg-[#F6F5F1]'
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                {/* 2. Arrival Time Slot */}
+                <div className="spatial-layer rounded-3xl p-5">
+                  <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#717889]">
+                    <Clock className="h-4 w-4 text-[#0D9488]" />
+                    2. Select Arrival Time
+                  </label>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {TIME_SLOTS.map((t) => {
+                      const isSelected = selectedSlotTime === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setSelectedSlotTime(t)}
+                          className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                            isSelected
+                              ? 'bg-[#0D9488] text-white shadow-sm'
+                              : 'border border-black/10 bg-white text-[#4B5262] hover:bg-[#F6F5F1]'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* 3. Duration Input & Overtime Extension */}
             <div className="spatial-layer rounded-3xl p-5">
@@ -371,13 +451,13 @@ export const BookingPaymentPage: React.FC = () => {
                 </p>
               </div>
 
-              {/* Non-Cancellation Policy Callout */}
-              <div className="mt-2 rounded-2xl bg-rose-50 p-3 text-xs border border-rose-200/80 text-rose-900">
+              {/* Advance Booking Cancellation Policy Callout */}
+              <div className="mt-2 rounded-2xl bg-slate-100 p-3 text-xs border border-black/10 text-slate-800">
                 <p className="font-bold flex items-center gap-1">
-                  <Lock className="h-3.5 w-3.5" /> Strict No-Cancellation Policy:
+                  <Clock className="h-3.5 w-3.5 text-slate-700" /> Advance Booking Cancellation Fee Policy:
                 </p>
                 <p className="mt-0.5 leading-relaxed">
-                  Once booked, this ticket cannot be cancelled or refunded. Your selected bay is reserved 100% for you.
+                  You can cancel your advance booking anytime before entry. A <strong>25% cancellation fee</strong> applies, and the remaining <strong>75% balance is refunded instantly</strong> to your ParkView Wallet.
                 </p>
               </div>
             </div>
@@ -423,8 +503,16 @@ export const BookingPaymentPage: React.FC = () => {
               slotId={activeBooking.slotId}
               locationName={activeBooking.locationName}
               durationHours={durationHours}
-              bookingDate={`${selectedDate.label}, ${selectedDate.sub}`}
-              timeSlot={`${selectedSlotTime} (${durationHours}h)`}
+              bookingDate={
+                isTatkalMode
+                  ? 'Today (⚡ Tatkal Instant)'
+                  : `${selectedDate.label}, ${selectedDate.sub}`
+              }
+              timeSlot={
+                isTatkalMode
+                  ? `Immediate Arrival (${durationHours}h)`
+                  : `${selectedSlotTime} (${durationHours}h)`
+              }
             />
 
             {/* Payment Method & Checkout */}

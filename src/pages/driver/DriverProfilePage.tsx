@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Car, LogOut, ScanFace, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
-import { RoleSwitcher } from '../../components/shared/RoleSwitcher';
 import { useParkViewStore } from '../../store/useParkViewStore';
 import { getAuthToken, parkViewApi } from '../../lib/api';
 
@@ -170,16 +169,7 @@ export const DriverProfilePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-emerald-900/10 pt-5">
-            <div>
-              <p className="text-xs font-semibold text-slate-600">
-                Quick Demo Role Switch
-              </p>
-              <div className="mt-2">
-                <RoleSwitcher />
-              </div>
-            </div>
-
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-4 border-t border-emerald-900/10 pt-5">
             <button
               type="button"
               onClick={() => {

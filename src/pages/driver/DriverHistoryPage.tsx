@@ -16,12 +16,12 @@ const SEEDED_HISTORY = [
   },
   {
     id: 'PV-773901',
-    locationId: 'park-street-govt',
-    locationName: 'Park Street — KMC Smart Bay',
-    slotId: 'K-A03',
+    locationId: 'milan-mela',
+    locationName: 'Milan Mela Pop-Up Bay',
+    slotId: 'MM-B02',
     date: 'Nov 22 • 5:10 PM – 6:10 PM',
-    total: 40,
-    breakdown: '₹40 (1st hr min)',
+    total: 50,
+    breakdown: '₹50 (1st hr event rate)',
   },
 ];
 

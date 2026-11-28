@@ -35,6 +35,26 @@ export interface AIParkingSlotPrediction {
   confidence: number;
 }
 
+export interface ParkedVehicleSession {
+  id: string;
+  locationId: string;
+  locationName: string;
+  zoneId: string;
+  zoneLabel: string;
+  slotId: string;
+  vehicleNumber: string;
+  vehicleType: 'Car' | 'SUV' | 'EV';
+  driverName: string;
+  driverPhone: string;
+  bookingCode: string;
+  checkInTimeMs: number;
+  bookedDurationHours: number;
+  ratePerHour: number;
+  prepaidAmount: number;
+  status: 'parked' | 'departed';
+  demoExtraMinutes?: number;
+}
+
 export interface AIParkingStatusResponse {
   source: string;
   frame_number: number;
@@ -117,6 +137,10 @@ interface ParkViewState {
   markDriverArrived: () => Promise<void>;
   expireCurrentHold: () => Promise<void>;
   completeParkingSession: (extraDemoMinutes?: number) => Promise<void>;
+  cancelAdvanceBooking: (
+    bookingId?: string,
+    reason?: string
+  ) => Promise<{ cancellationFee: number; refundAmount: number }>;
   clearActiveBooking: () => void;
 
   // Live slot status simulation fallback when backend WS is offline
@@ -145,6 +169,23 @@ interface ParkViewState {
   mallCameras: MallCamera[];
   addMallCamera: (cam: Omit<MallCamera, 'id' | 'lastPing' | 'detectedCars'>) => void;
   updateMallPricing: (locationId: string, pricePerHour: number, peakMultiplier: number) => void;
+
+  // Mall Live Vehicle Overstay Console
+  mallParkedVehicles: ParkedVehicleSession[];
+  checkoutMallVehicle: (vehicleId: string) => void;
+  advanceMallSimulationMinutes: (minutes: number) => void;
+  resetMallSimulationTime: () => void;
+  addManualMallParkedVehicle: (input: {
+    locationId: string;
+    zoneId: string;
+    slotId: string;
+    vehicleNumber: string;
+    vehicleType?: 'Car' | 'SUV' | 'EV';
+    driverName?: string;
+    driverPhone?: string;
+    bookedDurationHours: number;
+  }) => void;
+
 
   // AI Backend Predictions
   aiParkingStatus: AIParkingStatusResponse | null;
@@ -250,6 +291,117 @@ function patchSlotInLocations(
   });
 }
 
+const INITIAL_MALL_PARKED_VEHICLES: ParkedVehicleSession[] = [
+  {
+    id: 'SESS-QM-001',
+    locationId: 'quest-mall',
+    locationName: 'Quest Mall Multi-Level',
+    zoneId: 'zone-g',
+    zoneLabel: 'Ground Floor (North Concourse)',
+    slotId: 'QM-A01',
+    vehicleNumber: 'WB-02-AK-9142',
+    vehicleType: 'SUV',
+    driverName: 'Aarav Sen',
+    driverPhone: '+91 98300 41290',
+    bookingCode: 'BMS-PV-882103',
+    checkInTimeMs: Date.now() - (2 * 3600 * 1000 + 45 * 60 * 1000), // 2h 45m ago (45m overtime)
+    bookedDurationHours: 2,
+    ratePerHour: 60,
+    prepaidAmount: 120,
+    status: 'parked',
+  },
+  {
+    id: 'SESS-QM-002',
+    locationId: 'quest-mall',
+    locationName: 'Quest Mall Multi-Level',
+    zoneId: 'zone-g',
+    zoneLabel: 'Ground Floor (North Concourse)',
+    slotId: 'QM-A04',
+    vehicleNumber: 'DL-01-TC-4521',
+    vehicleType: 'Car',
+    driverName: 'Priyanka Mukherjee',
+    driverPhone: '+91 98741 22301',
+    bookingCode: 'BMS-PV-742119',
+    checkInTimeMs: Date.now() - (3 * 3600 * 1000 + 15 * 60 * 1000), // 3h 15m ago (1h 15m overtime)
+    bookedDurationHours: 2,
+    ratePerHour: 60,
+    prepaidAmount: 120,
+    status: 'parked',
+  },
+  {
+    id: 'SESS-QM-003',
+    locationId: 'quest-mall',
+    locationName: 'Quest Mall Multi-Level',
+    zoneId: 'zone-g',
+    zoneLabel: 'Ground Floor (North Concourse)',
+    slotId: 'QM-B02',
+    vehicleNumber: 'WB-06-B-8902',
+    vehicleType: 'Car',
+    driverName: 'Debanjan Das',
+    driverPhone: '+91 91234 56780',
+    bookingCode: 'BMS-PV-910245',
+    checkInTimeMs: Date.now() - (45 * 60 * 1000), // 45m ago (Within window)
+    bookedDurationHours: 3,
+    ratePerHour: 60,
+    prepaidAmount: 180,
+    status: 'parked',
+  },
+  {
+    id: 'SESS-QM-004',
+    locationId: 'quest-mall',
+    locationName: 'Quest Mall Multi-Level',
+    zoneId: 'zone-g',
+    zoneLabel: 'Ground Floor (North Concourse)',
+    slotId: 'QM-B05',
+    vehicleNumber: 'HR-26-DK-7811',
+    vehicleType: 'EV',
+    driverName: 'Tanmoy Chatterjee',
+    driverPhone: '+91 98311 99002',
+    bookingCode: 'BMS-PV-612984',
+    checkInTimeMs: Date.now() - (1 * 3600 * 1000 + 10 * 60 * 1000), // 1h 10m ago (Within window)
+    bookedDurationHours: 2,
+    ratePerHour: 60,
+    prepaidAmount: 120,
+    status: 'parked',
+  },
+  {
+    id: 'SESS-QM-005',
+    locationId: 'quest-mall',
+    locationName: 'Quest Mall Multi-Level',
+    zoneId: 'zone-g',
+    zoneLabel: 'Ground Floor (North Concourse)',
+    slotId: 'QM-C03',
+    vehicleNumber: 'MH-04-ER-3390',
+    vehicleType: 'SUV',
+    driverName: 'Rohit Singhania',
+    driverPhone: '+91 99002 44100',
+    bookingCode: 'BMS-PV-530192',
+    checkInTimeMs: Date.now() - (4 * 3600 * 1000 + 30 * 60 * 1000), // 4h 30m ago (1h 30m overtime)
+    bookedDurationHours: 3,
+    ratePerHour: 60,
+    prepaidAmount: 180,
+    status: 'parked',
+  },
+  {
+    id: 'SESS-SCM-001',
+    locationId: 'south-city-mall',
+    locationName: 'South City Mall Plaza',
+    zoneId: 'scm-deck-a',
+    zoneLabel: 'Deck A (Plaza Front)',
+    slotId: 'SC-A02',
+    vehicleNumber: 'WB-04-E-7721',
+    vehicleType: 'Car',
+    driverName: 'Sanjay Roy',
+    driverPhone: '+91 98301 23456',
+    bookingCode: 'BMS-PV-401922',
+    checkInTimeMs: Date.now() - (2 * 3600 * 1000 + 20 * 60 * 1000),
+    bookedDurationHours: 2,
+    ratePerHour: 50,
+    prepaidAmount: 100,
+    status: 'parked',
+  },
+];
+
 export const useParkViewStore = create<ParkViewState>((set, get) => ({
   theme: getInitialTheme(),
   setTheme: (theme) => {
@@ -323,7 +475,9 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
           { lat: p.lat, lng: p.lng },
         ])
       );
-      const hydrated = locRes.locations.map((loc) => {
+      const hydrated = locRes.locations
+        .filter((loc) => loc.category !== 'govt')
+        .map((loc) => {
         const privCoords = privCoordsMap.get(loc.id);
         const withPriv = privCoords
           ? {
@@ -525,7 +679,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     });
   },
 
-  locations: KOLKATA_LOCATIONS.map(recomputeAvailability),
+  locations: KOLKATA_LOCATIONS.filter((l) => l.category !== 'govt').map(recomputeAvailability),
   userLocation: { lat: 22.5515, lng: 88.3532 },
   locationSource: 'default',
   setUserLocation: (userLocation, locationSource) =>
@@ -918,6 +1072,108 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     });
   },
 
+  cancelAdvanceBooking: async (bookingId?: string, reason?: string) => {
+    const { activeBooking, locations, bookingHistory, walletBalance, walletTxns, pushToast } =
+      get();
+    const target =
+      bookingId && activeBooking?.id !== bookingId
+        ? bookingHistory.find((b) => b.id === bookingId) ?? activeBooking
+        : activeBooking;
+
+    if (!target) return { cancellationFee: 0, refundAmount: 0 };
+
+    const totalAmount =
+      target.totalAmount ??
+      target.minPrepaidAmount ??
+      target.ratePerHour * (target.durationHours ?? 2);
+    // 25% cancellation fee, 75% refund to wallet
+    const cancellationFee = Math.round(totalAmount * 0.25);
+    const refundAmount = Math.max(0, totalAmount - cancellationFee);
+
+    if (getAuthToken()) {
+      try {
+        const res = await parkViewApi.cancelBooking(target.id, reason);
+        set({
+          locations: patchSlotInLocations(
+            locations,
+            res.booking.locationId,
+            res.booking.zoneId,
+            res.booking.slotId,
+            'available'
+          ),
+          activeBooking: null,
+          selectedSlotId: null,
+          bookingHistory: [
+            { ...res.booking, phase: 'cancelled' },
+            ...bookingHistory.filter((b) => b.id !== target.id),
+          ],
+        });
+        void parkViewApi
+          .fetchWallet()
+          .then((w) =>
+            set({
+              walletBalance: w.balance,
+              walletTxns:
+                w.transactions.length > 0 ? w.transactions : get().walletTxns,
+            })
+          )
+          .catch(() => {});
+        pushToast({
+          title: `Booking Cancelled (₹${res.cancellationFee} fee charged)`,
+          description: `₹${res.refundAmount} has been refunded to your wallet. Slot ${target.slotId} is now available.`,
+          tone: 'info',
+        });
+        return {
+          cancellationFee: res.cancellationFee,
+          refundAmount: res.refundAmount,
+        };
+      } catch {
+        // fallback to offline mode below
+      }
+    }
+
+    const cancelled: ActiveBooking = {
+      ...target,
+      phase: 'cancelled' as any,
+      exitedAt: Date.now(),
+    };
+
+    const newTxn: WalletTransaction = {
+      id: `txn-cancel-${Date.now()}`,
+      title: `Cancellation Refund • ${target.locationName}`,
+      subtitle: `Bay ${target.slotId} • 25% fee (₹${cancellationFee}) deducted`,
+      amount: refundAmount,
+      type: 'credit',
+      timestamp: 'Just now',
+    };
+
+    set({
+      locations: patchSlotInLocations(
+        locations,
+        target.locationId,
+        target.zoneId,
+        target.slotId,
+        'available'
+      ),
+      activeBooking: null,
+      selectedSlotId: null,
+      walletBalance: walletBalance + refundAmount,
+      walletTxns: [newTxn, ...walletTxns],
+      bookingHistory: [
+        cancelled,
+        ...bookingHistory.filter((b) => b.id !== target.id),
+      ],
+    });
+
+    pushToast({
+      title: `Advance Booking Cancelled (₹${cancellationFee} fee)`,
+      description: `₹${refundAmount} refunded to your wallet. Bay ${target.slotId} released.`,
+      tone: 'info',
+    });
+
+    return { cancellationFee, refundAmount };
+  },
+
   clearActiveBooking: () => set({ activeBooking: null, selectedSlotId: null }),
 
   tickSimulatedLotActivity: () => {
@@ -1212,6 +1468,132 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       aiLastUpdated: Date.now(),
     }),
   setAiConnectionStatus: (status) => set({ aiConnectionStatus: status }),
+
+  mallParkedVehicles: INITIAL_MALL_PARKED_VEHICLES,
+
+  checkoutMallVehicle: (vehicleId: string) => {
+    const { mallParkedVehicles, locations, activeBooking, pushToast } = get();
+    const target = mallParkedVehicles.find((v) => v.id === vehicleId);
+    if (!target) return;
+
+    const now = Date.now();
+    const elapsedMinutes =
+      Math.floor((now - target.checkInTimeMs) / 60000) +
+      (target.demoExtraMinutes || 0);
+    const bookedMinutes = target.bookedDurationHours * 60;
+    const overstayMinutes = Math.max(0, elapsedMinutes - bookedMinutes);
+    const extraHours = Math.ceil(overstayMinutes / 60);
+    const overtimeFee = extraHours * target.ratePerHour;
+    const totalAmount = target.prepaidAmount + overtimeFee;
+
+    const updatedLocations = patchSlotInLocations(
+      locations,
+      target.locationId,
+      target.zoneId,
+      target.slotId,
+      'available'
+    );
+
+    let updatedBooking = activeBooking;
+    if (
+      activeBooking &&
+      activeBooking.locationId === target.locationId &&
+      activeBooking.slotId === target.slotId
+    ) {
+      updatedBooking = {
+        ...activeBooking,
+        phase: 'completed',
+        exitedAt: now,
+        finalExtraCharged: overtimeFee,
+      };
+    }
+
+    set({
+      locations: updatedLocations,
+      activeBooking: updatedBooking,
+      mallParkedVehicles: mallParkedVehicles.filter((v) => v.id !== vehicleId),
+    });
+
+    pushToast({
+      title: `🚗 Bay ${target.slotId} Freed & Available`,
+      description: `Vehicle ${target.vehicleNumber} departed. Settle amount: ₹${totalAmount}${overtimeFee > 0 ? ` (includes ₹${overtimeFee} for ${overstayMinutes}m overstay)` : ''}. Slot is now completely EMPTY.`,
+      tone: 'success',
+    });
+  },
+
+  advanceMallSimulationMinutes: (minutes: number) => {
+    set((s) => ({
+      mallParkedVehicles: s.mallParkedVehicles.map((v) => ({
+        ...v,
+        demoExtraMinutes: (v.demoExtraMinutes || 0) + minutes,
+      })),
+    }));
+    get().pushToast({
+      title: `Advanced Mall Simulation (+${minutes}m)`,
+      description: `Stay durations increased. Check for vehicles exceeding prepaid booking time.`,
+      tone: 'info',
+    });
+  },
+
+  resetMallSimulationTime: () => {
+    set((s) => ({
+      mallParkedVehicles: s.mallParkedVehicles.map((v) => ({
+        ...v,
+        demoExtraMinutes: 0,
+      })),
+    }));
+    get().pushToast({
+      title: `Simulation time reset`,
+      description: `All parked vehicle timers reset to actual elapsed time.`,
+      tone: 'info',
+    });
+  },
+
+  addManualMallParkedVehicle: ({
+    locationId,
+    zoneId,
+    slotId,
+    vehicleNumber,
+    vehicleType = 'Car',
+    driverName = 'Walk-in Driver',
+    driverPhone = '+91 98000 00000',
+    bookedDurationHours,
+  }) => {
+    const { locations, pushToast } = get();
+    const loc = locations.find((l) => l.id === locationId);
+    const zone = loc?.zones.find((z) => z.id === zoneId);
+    const rate = loc?.pricePerHour ?? 60;
+    const prepaid = bookedDurationHours * rate;
+    const newSession: ParkedVehicleSession = {
+      id: `SESS-MANUAL-${Date.now().toString().slice(-6)}`,
+      locationId,
+      locationName: loc?.name ?? 'Mall Facility',
+      zoneId,
+      zoneLabel: zone?.label ?? zoneId,
+      slotId,
+      vehicleNumber: vehicleNumber.toUpperCase().trim(),
+      vehicleType,
+      driverName,
+      driverPhone,
+      bookingCode: `BMS-PV-${Math.floor(100000 + Math.random() * 900000)}`,
+      checkInTimeMs: Date.now(),
+      bookedDurationHours,
+      ratePerHour: rate,
+      prepaidAmount: prepaid,
+      status: 'parked',
+    };
+
+    set((s) => ({
+      locations: patchSlotInLocations(locations, locationId, zoneId, slotId, 'taken'),
+      mallParkedVehicles: [newSession, ...s.mallParkedVehicles],
+    }));
+
+    pushToast({
+      title: `Parked in Bay ${slotId}`,
+      description: `Vehicle ${newSession.vehicleNumber} booked for ${bookedDurationHours}h (Prepaid ₹${prepaid}).`,
+      tone: 'success',
+    });
+  },
 
   trafficCams: INITIAL_TRAFFIC_CAMS,
   publishGovtZone: ({

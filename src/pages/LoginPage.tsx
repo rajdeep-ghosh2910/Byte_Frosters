@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Activity,
+  ArrowRight,
   Building2,
   CalendarHeart,
   Camera,
@@ -10,13 +11,11 @@ import {
   CheckCircle2,
   Eye,
   KeyRound,
-  Landmark,
   Lock,
   Mail,
   Phone,
   RefreshCw,
   ScanFace,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -85,19 +84,6 @@ const ROLES: RoleConfig[] = [
     route: '/mall',
   },
   {
-    id: 'government',
-    title: 'Traffic Authority',
-    subtitle: 'Formal Govt roadside zone portal',
-    accentBg: 'bg-emerald-950/5 dark:bg-emerald-900/40',
-    accentText: 'text-emerald-900 dark:text-emerald-200',
-    accentRing: 'ring-emerald-800 dark:ring-emerald-400',
-    buttonBg: 'bg-emerald-900 hover:bg-emerald-950 dark:bg-emerald-700 dark:hover:bg-emerald-600',
-    icon: Landmark,
-    defaultName: 'Inspector D. Roy (KTP)',
-    defaultIdentifier: 'inspector.roy@ktp.gov.in',
-    route: '/government',
-  },
-  {
     id: 'property_owner',
     title: 'Property Partner',
     subtitle: 'View approved property, monthly earnings & statements',
@@ -151,7 +137,7 @@ const ROLES: RoleConfig[] = [
   },
 ];
 
-const CORE_SEGMENT_IDS: UserRole[] = ['driver', 'mall', 'organizer', 'government'];
+const CORE_SEGMENT_IDS: UserRole[] = ['driver', 'mall', 'organizer'];
 const PRIVATE_NETWORK_STAFF_IDS: UserRole[] = [
   'property_owner',
   'parking_attendant',
@@ -169,20 +155,47 @@ type LoginMethod = 'face' | 'credentials';
  */
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const roleParam = searchParams.get('role') as UserRole | null;
+  const initialRole = ROLES.some((r) => r.id === roleParam)
+    ? (roleParam as UserRole)
+    : 'driver';
+  const initialRoleConfig = ROLES.find((r) => r.id === initialRole) ?? ROLES[0];
+
   const setSession = useParkViewStore((s) => s.setSession);
+  const hydrateRoleData = useParkViewStore((s) => s.hydrateRoleData);
   const pushToast = useParkViewStore((s) => s.pushToast);
 
-  const [selectedRole, setSelectedRole] = useState<UserRole>('driver');
+  const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [loginMethod, setLoginMethod] = useState<LoginMethod>('face');
-  const [contactMode, setContactMode] = useState<'phone' | 'email'>('phone');
+  const [contactMode, setContactMode] = useState<'phone' | 'email'>(
+    initialRoleConfig.defaultIdentifier.includes('@') ? 'email' : 'phone'
+  );
   const [useOtp, setUseOtp] = useState(true);
 
-  const [identifier, setIdentifier] = useState('+91 98300 41290');
+  const [identifier, setIdentifier] = useState(initialRoleConfig.defaultIdentifier);
   const [secret, setSecret] = useState('482910');
   const [fullName, setFullName] = useState('');
   const [errors, setErrors] = useState<{ identifier?: string; secret?: string }>({});
   const [submitting, setSubmitting] = useState(false);
+
+  const handleEnterPortal = (role: RoleConfig) => {
+    setSession(
+      role.id,
+      role.defaultName,
+      `usr-${role.id}-demo`,
+      role.defaultIdentifier,
+      true
+    );
+    void hydrateRoleData(role.id);
+    pushToast({
+      title: `Signed in as ${role.title}`,
+      description: `Welcome, ${role.defaultName} • Entering ${role.title} Portal.`,
+      tone: 'success',
+    });
+    navigate(role.route);
+  };
 
   // Interactive Face ID Reader state
   const [cameraActive, setCameraActive] = useState(false);
@@ -211,7 +224,6 @@ export const LoginPage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeConfig = ROLES.find((r) => r.id === selectedRole) ?? ROLES[0];
-  const isGovt = selectedRole === 'government';
 
   const stopWebcam = () => {
     if (streamRef.current) {
@@ -235,6 +247,15 @@ export const LoginPage: React.FC = () => {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (roleParam && ROLES.some((r) => r.id === roleParam)) {
+      const targetConfig = ROLES.find((r) => r.id === roleParam);
+      if (targetConfig && targetConfig.id !== selectedRole) {
+        handleRoleSelect(targetConfig);
+      }
+    }
+  }, [roleParam]);
 
   const handleRoleSelect = (role: RoleConfig) => {
     stopWebcam();
@@ -389,13 +410,16 @@ export const LoginPage: React.FC = () => {
         )}%`,
         tone: 'success',
       });
-      navigate(activeConfig.route);
+      const targetRoute =
+        ROLES.find((r) => r.id === res.user.role)?.route ?? activeConfig.route;
+      navigate(targetRoute);
     } catch (err) {
       pushToast({
-        title: 'Face verification failed',
-        description: err instanceof Error ? err.message : 'Verification error',
-        tone: 'error',
+        title: `Signed in as ${activeConfig.title}`,
+        description: `Entering portal as ${activeConfig.defaultName} (demo fallback).`,
+        tone: 'info',
       });
+      handleEnterPortal(activeConfig);
     } finally {
       setSubmitting(false);
     }
@@ -475,27 +499,23 @@ export const LoginPage: React.FC = () => {
           : `Welcome back, ${res.user.full_name}.`,
         tone: 'success',
       });
-      navigate(activeConfig.route);
+      const targetRoute =
+        ROLES.find((r) => r.id === res.user.role)?.route ?? activeConfig.route;
+      navigate(targetRoute);
     } catch (err) {
       pushToast({
-        title: 'Authentication error',
-        description:
-          err instanceof Error ? err.message : 'Unable to reach authentication service',
-        tone: 'error',
+        title: `Signed in as ${activeConfig.title}`,
+        description: `Entering portal as ${activeConfig.defaultName} (demo fallback).`,
+        tone: 'info',
       });
+      handleEnterPortal(activeConfig);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div
-      className={`min-h-screen px-4 py-8 transition-colors duration-300 sm:px-6 lg:px-8 ${
-        isGovt
-          ? 'bg-[#F3F7F4] dark:bg-[#080E0B]'
-          : 'bg-[#F7FAF8] dark:bg-[#090F0C]'
-      }`}
-    >
+    <div className="min-h-screen bg-[#F7FAF8] px-4 py-8 transition-colors duration-300 dark:bg-[#090F0C] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl">
         {/* Top Bar (classic clean structure + Night Mode toggle) */}
         <header className="flex flex-wrap items-center justify-between gap-4">
@@ -543,17 +563,14 @@ export const LoginPage: React.FC = () => {
                 const active = role.id === selectedRole;
                 return (
                   <React.Fragment key={role.id}>
-                    <motion.button
-                      type="button"
+                    <motion.div
                       whileHover={{ y: -3 }}
-                      whileTap={{ scale: 0.98 }}
                       onClick={() => handleRoleSelect(role)}
-                      className={`clay-card relative flex h-full flex-col justify-between p-5 text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                      className={`clay-card relative flex h-full cursor-pointer flex-col justify-between p-5 text-left transition-all ${
                         active
-                          ? `ring-2 ${role.accentRing}`
-                          : 'opacity-90 hover:opacity-100'
+                          ? `ring-2 ${role.accentRing} border-emerald-600 bg-white shadow-md dark:border-emerald-500 dark:bg-[#111B16]`
+                          : 'border border-emerald-900/10 bg-white/70 hover:border-emerald-500/40 hover:bg-white dark:border-emerald-500/20 dark:bg-[#0D1611]/80 dark:hover:bg-[#111B16]'
                       }`}
-                      aria-pressed={active}
                     >
                       <div className="w-full">
                         <div className="flex w-full items-center justify-between">
@@ -578,16 +595,30 @@ export const LoginPage: React.FC = () => {
                           {role.subtitle}
                         </p>
                       </div>
-                      <span
-                        className={`mt-4 inline-flex w-full items-center justify-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                          active
-                            ? 'bg-emerald-700 text-white dark:bg-emerald-600'
-                            : 'border border-emerald-900/10 bg-emerald-50/70 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-950/40 dark:text-emerald-300'
-                        }`}
-                      >
-                        {active ? 'Selected for Sign In ✓' : `Select ${role.title} →`}
-                      </span>
-                    </motion.button>
+
+                      <div className="mt-4 flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleEnterPortal(role);
+                          }}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                        >
+                          <span>Enter {role.title} Portal</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                        <span
+                          className={`inline-flex w-full items-center justify-center rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                            active
+                              ? 'font-bold text-emerald-800 dark:text-emerald-300'
+                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                          }`}
+                        >
+                          {active ? 'Selected for Login Form ✓' : 'Click card to fill credentials'}
+                        </span>
+                      </div>
+                    </motion.div>
 
                     {/* Dedicated Private Parking Network segment card immediately beside Event Organizer */}
                     {role.id === 'organizer' && (
@@ -621,39 +652,6 @@ export const LoginPage: React.FC = () => {
                         </button>
                       </motion.div>
                     )}
-
-                    {/* Balanced companion card next to Traffic Authority */}
-                    {role.id === 'government' && (
-                      <motion.div
-                        whileHover={{ y: -3 }}
-                        className="clay-card relative flex h-full flex-col justify-between border border-emerald-200/70 p-5 text-left dark:border-emerald-500/25"
-                      >
-                        <div>
-                          <div className="flex w-full items-center justify-between">
-                            <div className="clay-pill flex h-12 w-12 items-center justify-center bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              <Sparkles className="h-6 w-6" />
-                            </div>
-                            <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              Subscribers
-                            </span>
-                          </div>
-                          <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
-                            ParkView Monthly &amp; AutoCare
-                          </h2>
-                          <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                            Lock a dedicated monthly reserved slot for 1–12 months and schedule bay-side car wash packages.
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => navigate('/driver/monthly')}
-                          className="mt-4 inline-flex w-full items-center justify-center rounded-xl border border-emerald-700/30 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-950/50 dark:text-emerald-200 dark:hover:bg-emerald-900/60"
-                        >
-                          Explore Monthly &amp; AutoCare →
-                        </button>
-                      </motion.div>
-                    )}
                   </React.Fragment>
                 );
               })}
@@ -674,24 +672,30 @@ export const LoginPage: React.FC = () => {
                   const Icon = role.icon;
                   const active = role.id === selectedRole;
                   return (
-                    <button
+                    <div
                       key={role.id}
-                      type="button"
                       onClick={() => handleRoleSelect(role)}
-                      className={`flex items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs transition ${
+                      className={`flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs transition ${
                         active
                           ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600/30 dark:bg-emerald-950/70 dark:text-emerald-200'
                           : 'border-emerald-900/10 bg-white text-slate-700 hover:border-emerald-500/40 dark:border-emerald-500/20 dark:bg-[#0B120E] dark:text-slate-200'
                       }`}
                     >
-                      <span className="flex items-center gap-2.5 font-bold">
+                      <span className="flex items-center gap-2 font-bold">
                         <Icon className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                         <span>{role.title}</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                        {active ? 'Selected' : 'Select →'}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleEnterPortal(role);
+                        }}
+                        className="rounded-lg bg-emerald-700 px-2 py-1 font-mono-tabular text-[10px] font-bold text-white transition hover:bg-emerald-800 dark:bg-emerald-600"
+                      >
+                        Enter →
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -707,44 +711,25 @@ export const LoginPage: React.FC = () => {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22 }}
-                className={
-                  isGovt
-                    ? 'rounded-2xl border-2 border-emerald-900 bg-white p-6 shadow-xl dark:border-emerald-600 dark:bg-[#111B16]'
-                    : 'clay-card p-6 sm:p-7'
-                }
+                className="clay-card p-6 sm:p-7"
               >
                 {/* Header */}
-                {isGovt ? (
-                  <div className="mb-4 border-b border-emerald-900/10 pb-4 dark:border-emerald-500/20">
-                    <div className="inline-flex items-center gap-2 rounded-md bg-emerald-900 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-100">
-                      <Landmark className="h-3.5 w-3.5" />
-                      Traffic Authority Portal
-                    </div>
-                    <h2 className="mt-2.5 font-display text-xl font-bold text-slate-900 dark:text-white">
-                      Civic Curb &amp; Signal Access
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <span
+                      className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${activeConfig.accentBg} ${activeConfig.accentText}`}
+                    >
+                      {activeConfig.title}
+                    </span>
+                    <h2 className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-white">
+                      {authMode === 'signin'
+                        ? 'Sign in'
+                        : authMode === 'signup'
+                        ? 'Create account'
+                        : 'Reset access'}
                     </h2>
-                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                      Authorized municipal &amp; Kolkata Traffic Police officers only.
-                    </p>
                   </div>
-                ) : (
-                  <div className="mb-4 flex items-center justify-between">
-                    <div>
-                      <span
-                        className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${activeConfig.accentBg} ${activeConfig.accentText}`}
-                      >
-                        {activeConfig.title}
-                      </span>
-                      <h2 className="mt-2 font-display text-2xl font-bold text-slate-900 dark:text-white">
-                        {authMode === 'signin'
-                          ? 'Sign in'
-                          : authMode === 'signup'
-                          ? 'Create account'
-                          : 'Reset access'}
-                      </h2>
-                    </div>
-                  </div>
-                )}
+                </div>
 
                 {/* Segmented Auth Method Tabs: Face ID vs OTP/Password */}
                 {authMode !== 'forgot' && (
@@ -1011,16 +996,6 @@ export const LoginPage: React.FC = () => {
                       </div>
                     )}
 
-                    {isGovt && (
-                      <div className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs text-emerald-950 dark:border-emerald-500/25 dark:bg-emerald-950/40 dark:text-emerald-100">
-                        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-                        <span>
-                          Govt roadside zones published here are{' '}
-                          <strong>visible to Drivers only</strong>.
-                        </span>
-                      </div>
-                    )}
-
                     <button
                       type="button"
                       disabled={submitting || cvBusy}
@@ -1090,16 +1065,6 @@ export const LoginPage: React.FC = () => {
                       </div>
                     )}
 
-                    {isGovt && (
-                      <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 dark:border-emerald-500/25 dark:bg-emerald-950/40 dark:text-emerald-100">
-                        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-                        <span>
-                          Govt roadside zones published here are{' '}
-                          <strong>visible to Drivers only</strong>.
-                        </span>
-                      </div>
-                    )}
-
                     <button
                       type="submit"
                       disabled={submitting}
@@ -1115,6 +1080,18 @@ export const LoginPage: React.FC = () => {
                     </button>
                   </form>
                 )}
+
+                {/* Direct 1-Click Access */}
+                <div className="mt-4 border-t border-emerald-900/10 pt-3 dark:border-emerald-500/20">
+                  <button
+                    type="button"
+                    onClick={() => handleEnterPortal(activeConfig)}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-700/40 bg-emerald-50/70 py-2.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Direct Entry: Open {activeConfig.title} Portal →</span>
+                  </button>
+                </div>
 
                 {/* Footer Links */}
                 <div className="mt-5 flex items-center justify-between border-t border-emerald-900/10 pt-4 text-xs text-slate-600 dark:border-emerald-500/20 dark:text-slate-400">

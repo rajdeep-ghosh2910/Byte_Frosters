@@ -107,8 +107,8 @@ export const DriverShell: React.FC<DriverShellProps> = ({
                 navigate('/login');
               }}
               className="rounded-xl p-2 text-[#717889] hover:bg-[#F6F5F1] hover:text-[#111318]"
-              title="Switch Role / Sign Out"
-              aria-label="Switch Role or Sign Out"
+              title="Sign Out"
+              aria-label="Sign Out"
             >
               <LogOut className="h-4 w-4" />
             </button>

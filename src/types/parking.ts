@@ -90,7 +90,8 @@ export type BookingPhase =
   | 'holding'
   | 'expired'
   | 'active'
-  | 'completed';
+  | 'completed'
+  | 'cancelled';
 
 export interface ActiveBooking {
   id: string;
@@ -127,4 +128,113 @@ export interface ToastMessage {
   title: string;
   description?: string;
   tone: 'info' | 'success' | 'warning' | 'error';
+}
+
+/**
+ * Model 1 B2B Event-Parking Aggregator Types
+ */
+export interface B2BVenueGate {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  recommended_corridor: string;
+}
+
+export interface B2BVenue {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  capacity_people: number;
+  gates: B2BVenueGate[];
+}
+
+export interface B2BLotQuoteBreakdown {
+  location_id: string;
+  location_name: string;
+  address: string;
+  distance_km: number;
+  contracted_bays: number;
+  hourly_wholesale_inr: number;
+  lot_subtotal_inr: number;
+  optimal_corridors: string[];
+}
+
+export interface B2BQuoteResponse {
+  quote_id: string;
+  venue_id: string;
+  venue_name: string;
+  event_name: string;
+  demand_cars: number;
+  event_duration_hours: number;
+  ingress_buffer_mins: number;
+  egress_buffer_mins: number;
+  total_billable_hours: number;
+  contracted_bays: number;
+  safety_buffer_bays: number;
+  gross_wholesale_inr: number;
+  platform_margin_inr: number;
+  platform_margin_percentage: number;
+  gst_18_inr: number;
+  total_contract_inr: number;
+  per_car_bundle_cost_inr: number;
+  lot_breakdown: B2BLotQuoteBreakdown[];
+}
+
+export interface B2BContractLot {
+  lot_id: string;
+  lot_name: string;
+  address: string;
+  contracted_bays: number;
+  status: 'committed' | 'released';
+}
+
+export interface B2BContract {
+  contract_id: string;
+  quote_id: string;
+  event_name: string;
+  venue_name: string;
+  venue_id: string;
+  event_date: string;
+  time_window: string;
+  organizer_id: string;
+  total_bays: number;
+  allocated_bays: number;
+  status: 'live' | 'settled' | 'contracted';
+  payment_mode: string;
+  active_incident?: string | null;
+  lots: B2BContractLot[];
+  created_at: number;
+}
+
+export interface B2BEventPass {
+  pass_id: string;
+  event_id: string;
+  ticket_ref: string;
+  attendee_name: string;
+  attendee_phone: string;
+  venue_name: string;
+  venue_gate_id: string;
+  venue_gate_name: string;
+  assigned_lot_id: string;
+  assigned_lot_name: string;
+  assigned_lot_address: string;
+  assigned_slot_id: string;
+  ingress_direction: string;
+  walking_distance_meters: number;
+  walking_time_minutes: number;
+  recommended_route: string;
+  qr_payload_nonce: string;
+  ed25519_signature: string;
+  status: 'assigned' | 'checked_in' | 'rerouted';
+  created_at: number;
+}
+
+export interface B2BIncidentAlert {
+  incident_active: boolean;
+  type?: string;
+  blocked_corridor?: string;
+  rerouted_count?: number;
+  alert_message: string;
 }

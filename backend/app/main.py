@@ -49,6 +49,7 @@ from .models import (
 from .qr_service import resolve_public_base_url
 from .redis_layer import redis_layer
 from .routes_private import router as private_network_router
+from .routes_b2b_events import router as b2b_events_router
 from .services.booking_service import BookingService
 from .services.role_service import RoleService
 from .ws import SlotWebSocketManager
@@ -119,6 +120,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(private_network_router)
+app.include_router(b2b_events_router)
 
 
 @app.get("/api/v1/health")
@@ -319,7 +321,7 @@ async def acquire_lock(
             "locationId": payload.location_id,
             "zoneId": payload.zone_id,
             "slotId": payload.slot_id,
-            "status": "held",
+            "status": "taken",
             "heldUntil": lock_rec["expiresAt"],
         },
     )
@@ -383,7 +385,7 @@ async def create_booking(
             "locationId": payload.location_id,
             "zoneId": payload.zone_id,
             "slotId": payload.slot_id,
-            "status": "held",
+            "status": "taken",
             "heldUntil": lock_rec["expiresAt"],
         },
     )
@@ -450,6 +452,115 @@ async def expire_booking(
         },
     )
     return {"booking": booking}
+
+
+@app.get("/api/v1/h3/nearest")
+async def get_uber_h3_nearest_parking(
+    lat: float = Query(..., ge=-90, le=90),
+    lng: float = Query(..., ge=-180, le=180),
+    mode: str = Query(default="all"),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    import h3
+    import math
+
+    def _haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+        r = 6371.0
+        dlat = math.radians(lat2 - lat1)
+        dlon = math.radians(lon2 - lon1)
+        a = (
+            math.sin(dlat / 2.0) ** 2
+            + math.cos(math.radians(lat1))
+            * math.cos(math.radians(lat2))
+            * math.sin(dlon / 2.0) ** 2
+        )
+        return r * 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+
+    GEO_COORDS = {
+        "quest-mall": (22.5390, 88.3650),
+        "south-city-mall": (22.5015, 88.3615),
+        "navratri-milan-mela": (22.5410, 88.3980),
+        "nicco-park-concert": (22.5710, 88.4230),
+        "priv-pv-kol-001": (22.5280, 88.3640),
+    }
+
+    resolution = 8
+    driver_cell = h3.latlng_to_cell(lat, lng, resolution)
+    tatkal_disk = set(h3.grid_disk(driver_cell, 1))
+
+    locations = await RoleService.list_locations_for_role(session, "driver")
+    non_govt = [l for l in locations if l.get("category") != "govt"]
+
+    matches = []
+    for loc in non_govt:
+        loc_coords = loc.get("coordinates") or {}
+        loc_lat = loc_coords.get("lat")
+        loc_lng = loc_coords.get("lng")
+        if loc_lat is None or loc_lng is None:
+            fallback = GEO_COORDS.get(loc.get("id"), (22.5400, 88.3600))
+            loc_lat, loc_lng = fallback
+        loc_cell = h3.latlng_to_cell(loc_lat, loc_lng, resolution)
+        try:
+            ring_dist = h3.grid_distance(driver_cell, loc_cell)
+            if ring_dist < 0:
+                ring_dist = 99
+        except Exception:
+            ring_dist = 99
+
+        dist_km = _haversine(lat, lng, loc_lat, loc_lng)
+        spots = loc.get("availableSpots") or 0
+        is_tatkal = (ring_dist <= 1 or loc_cell in tatkal_disk) and dist_km <= 1.0
+
+        score = (ring_dist * 1000) + (dist_km * 500) - (min(spots, 15) * 12)
+        matches.append({
+            "location": loc,
+            "h3Cell": loc_cell,
+            "h3Ring": ring_dist,
+            "distanceKm": round(dist_km, 3),
+            "drivingMinutes": max(1, math.ceil(dist_km / 0.3)),
+            "isTatkalEligible": is_tatkal,
+            "uberDispatchScore": round(score, 1),
+        })
+
+    matches.sort(key=lambda m: m["uberDispatchScore"])
+    filtered = matches
+    if mode == "tatkal":
+        filtered = [m for m in matches if m["isTatkalEligible"]]
+
+    return {
+        "driverH3Cell": driver_cell,
+        "resolution": resolution,
+        "tatkalVicinityCellsCount": len(tatkal_disk),
+        "nearestMatch": filtered[0] if filtered else None,
+        "rankedMatches": filtered,
+    }
+
+
+@app.post("/api/v1/bookings/{booking_id}/cancel")
+async def cancel_booking(
+    booking_id: str,
+    reason: str = Query(default="Driver requested advance cancellation"),
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    res = await BookingService.cancel_advance_booking(
+        session,
+        booking_id=booking_id,
+        holder_id=user["id"],
+        reason=reason,
+    )
+    booking = res["booking"]
+    await _broadcast_event(
+        "slot_updated",
+        {
+            "locationId": booking["locationId"],
+            "zoneId": booking["zoneId"],
+            "slotId": booking["slotId"],
+            "status": "available",
+            "booking": booking,
+        },
+    )
+    return res
 
 
 @app.post("/api/v1/bookings/{booking_id}/exit")
@@ -724,6 +835,20 @@ async def slots_websocket(websocket: WebSocket) -> None:
         await ws_manager.disconnect(websocket)
     except Exception:
         await ws_manager.disconnect(websocket)
+
+
+# ---------------------------------------------------------------------------
+# PARKVIEW AI / ML PARKING DETECTION ENDPOINTS (CNN & YOLO TRACKER)
+# ---------------------------------------------------------------------------
+
+try:
+    import main as ai_ml_module
+    app.add_api_route("/parking-status", ai_ml_module.parking_status, methods=["GET"])
+    app.add_api_route("/predict", ai_ml_module.predict, methods=["POST"])
+    app.add_api_route("/reset-video", ai_ml_module.reset_video, methods=["POST"])
+    print("[ParkView ML] Mounted AI endpoints: /parking-status, /predict, /reset-video")
+except Exception as _ml_err:
+    print(f"[ParkView ML] Warning: could not mount ML routes: {_ml_err}")
 
 
 # ---------------------------------------------------------------------------

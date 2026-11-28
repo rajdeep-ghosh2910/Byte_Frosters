@@ -1,5 +1,10 @@
 import {
   ActiveBooking,
+  B2BContract,
+  B2BEventPass,
+  B2BIncidentAlert,
+  B2BQuoteResponse,
+  B2BVenue,
   ParkingLocation,
   ParkingZoneFloor,
   UserRole,
@@ -298,6 +303,18 @@ export const parkViewApi = {
       { method: 'POST' }
     ),
 
+  cancelBooking: (bookingId: string, reason?: string) =>
+    apiFetch<{
+      booking: ActiveBooking;
+      cancellationFee: number;
+      refundAmount: number;
+    }>(
+      `/api/v1/bookings/${bookingId}/cancel${
+        reason ? `?reason=${encodeURIComponent(reason)}` : ''
+      }`,
+      { method: 'POST' }
+    ),
+
   fetchActiveBooking: () =>
     apiFetch<{ booking: ActiveBooking | null }>('/api/v1/bookings/active'),
 
@@ -392,5 +409,84 @@ export const parkViewApi = {
     apiFetch<{ balance: number; amount: number }>('/api/v1/wallet/topup', {
       method: 'POST',
       body: JSON.stringify({ amount }),
+    }),
+};
+
+export const b2bEventsApi = {
+  getVenues: () => apiFetch<{ venues: B2BVenue[] }>('/api/v1/b2b/events/venues'),
+
+  getQuote: (payload: {
+    venue_id: string;
+    event_name: string;
+    duration_hours: number;
+    demand_cars: number;
+    ingress_buffer_mins: number;
+    egress_buffer_mins: number;
+    margin_percentage?: number;
+  }) =>
+    apiFetch<B2BQuoteResponse>('/api/v1/b2b/events/quote', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createContract: (payload: {
+    quote_id: string;
+    event_name: string;
+    venue_id: string;
+    event_date: string;
+    time_window: string;
+    organizer_id?: string;
+    payment_mode?: string;
+  }) =>
+    apiFetch<{ contract: B2BContract; message: string }>('/api/v1/b2b/events/contract', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  batchAssign: (payload: {
+    event_id: string;
+    attendees: Array<{
+      ticket_ref: string;
+      attendee_name: string;
+      attendee_phone: string;
+      ingress_direction: string;
+      venue_gate_id: string;
+    }>;
+  }) =>
+    apiFetch<{
+      event_id: string;
+      assigned_count: number;
+      passes: B2BEventPass[];
+    }>('/api/v1/b2b/events/batch-assign', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  validatePass: (payload: { qr_nonce: string; attendant_id?: string }) =>
+    apiFetch<{
+      valid: boolean;
+      already_checked_in?: boolean;
+      offline_verified?: boolean;
+      pass?: B2BEventPass;
+      attendee_name?: string;
+      assigned_slot?: string;
+      lot_name?: string;
+      venue_gate?: string;
+      verification_time_ms: number;
+      message: string;
+    }>('/api/v1/b2b/events/passes/validate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  simulateIncident: (payload: {
+    event_id: string;
+    incident_type: 'corridor_blocked' | 'reset';
+    blocked_corridor?: string;
+    affected_lot_id?: string;
+  }) =>
+    apiFetch<B2BIncidentAlert>('/api/v1/b2b/events/simulate-incident', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };

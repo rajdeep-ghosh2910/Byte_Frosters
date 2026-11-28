@@ -16,7 +16,7 @@ interface GridOptions {
 
 /**
  * Generates a realistic BookMyShow-style parking grid with deterministic
- * initial states (available, held, taken, blocked) and EV/accessible bays.
+ * initial states (available, taken, blocked) and EV/accessible bays.
  */
 export function generateParkingFloor(opts: GridOptions): ParkingZoneFloor {
   const {
@@ -45,10 +45,8 @@ export function generateParkingFloor(opts: GridOptions): ParkingZoneFloor {
       let status: ParkingSlot['status'] = 'available';
       if (hash < 0.06) {
         status = 'blocked';
-      } else if (hash < 0.06 + occupancyBias * 0.72) {
-        status = 'taken';
       } else if (hash < 0.06 + occupancyBias) {
-        status = 'held';
+        status = 'taken';
       }
 
       let size: SlotSize = 'standard';

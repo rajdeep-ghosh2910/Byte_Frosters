@@ -14,6 +14,7 @@ import {
   QrCode,
   ShieldCheck,
   Star,
+  Zap,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { InAppRouteModal } from '../../components/shared/InAppRouteModal';
@@ -26,6 +27,7 @@ import {
   haversineKm,
 } from '../../lib/geo';
 import { getAuthToken, parkViewApi, setAuthToken } from '../../lib/api';
+import { getH3Cell, getH3Distance } from '../../lib/uberH3Algorithm';
 import { PrivateBookingItem, PrivatePropertyItem, privateNetworkApi } from '../../lib/privateApi';
 
 /**
@@ -46,6 +48,12 @@ export const LocationDetailPage: React.FC = () => {
     s.locations.find((l) => l.id === locationId)
   );
   const [routeOpen, setRouteOpen] = useState(false);
+
+  const distKm = location ? haversineKm(userLocation, location.coordinates) : 999;
+  const driverH3 = getH3Cell(userLocation);
+  const locH3 = location ? getH3Cell(location.coordinates) : '';
+  const h3Ring = location ? getH3Distance(driverH3, locH3) : 99;
+  const isTatkalEligible = h3Ring <= 1 && distKm <= 1.0;
 
   const [privateProp, setPrivateProp] = useState<PrivatePropertyItem | null>(null);
   const [vehicleReg, setVehicleReg] = useState('WB-02-AB-4321');
@@ -176,27 +184,64 @@ export const LocationDetailPage: React.FC = () => {
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <StatusBadge
-              variant={
-                location.category === 'govt' ? 'drivers_only' : location.category
-              }
+              variant={location.category}
             />
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-md">
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              {location.rating} •{' '}
-              {formatDistanceKm(haversineKm(userLocation, location.coordinates))}{' '}
-              from you
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-md">
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                {location.rating} •{' '}
+                {formatDistanceKm(haversineKm(userLocation, location.coordinates))}{' '}
+                from you
+              </span>
+            </div>
           </div>
 
           <h1 className="mt-5 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
             {location.name}
           </h1>
           <p className="mt-1 text-sm text-white/80">{location.subtitle}</p>
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-white/75">
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-white/75">
             <MapPin className="h-4 w-4 shrink-0 text-emerald-300" />
             {location.address}
           </p>
         </div>
+
+        {/* 1km Tatkal Zone Banner (If within 1km vicinity) */}
+        {isTatkalEligible && (
+          <div className="mt-5 rounded-3xl border-2 border-amber-400 bg-amber-50 p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500 text-slate-950 shadow-md">
+                  <Zap className="h-7 w-7 fill-slate-950" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-xs font-black uppercase text-amber-950">
+                      ⚡ 1km Tatkal Active
+                    </span>
+                    <span className="text-xs font-bold text-slate-700">
+                      {formatDistanceKm(distKm)} away
+                    </span>
+                  </div>
+                  <h2 className="mt-1 font-display text-base font-bold text-slate-900">
+                    Immediate Bay Reservation Available
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    You are within the 1km vicinity of this facility. Reserve an open bay now with guaranteed 15-minute arrival hold without roaming.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate(`/driver/location/${location.id}/slots?mode=tatkal`)}
+                className="inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-6 py-3.5 text-sm font-black text-slate-950 shadow-lg transition hover:bg-amber-400"
+              >
+                <Zap className="h-4 w-4 fill-slate-950" />
+                ⚡ Instant Tatkal Book
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Key Metrics Bento */}
         <div className="mt-5 grid gap-4 sm:grid-cols-3">
@@ -282,13 +327,27 @@ export const LocationDetailPage: React.FC = () => {
               <Navigation className="h-4 w-4 text-[#2563EB]" />
               Get Directions on Google Maps
             </a>
-            <button
-              type="button"
-              onClick={() => navigate(`/driver/location/${location.id}/slots`)}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800"
-            >
-              Select Parking Slot <ArrowRight className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              {isTatkalEligible && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/driver/location/${location.id}/slots?mode=tatkal`)
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-500 px-5 py-3.5 text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-400"
+                >
+                  <Zap className="h-4 w-4 fill-slate-950" />
+                  ⚡ Tatkal Instant
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate(`/driver/location/${location.id}/slots`)}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800"
+              >
+                Advance Booking <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 

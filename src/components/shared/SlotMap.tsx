@@ -54,8 +54,8 @@ export const SlotMap: React.FC<SlotMapProps> = ({
 
   const counts = {
     available: activeZone.slots.filter((s) => s.status === 'available').length,
-    held: activeZone.slots.filter((s) => s.status === 'held').length,
-    taken: activeZone.slots.filter((s) => s.status === 'taken').length,
+    taken: activeZone.slots.filter((s) => s.status === 'taken' || s.status === 'held').length,
+    blocked: activeZone.slots.filter((s) => s.status === 'blocked').length,
   };
 
   return (
@@ -124,16 +124,12 @@ export const SlotMap: React.FC<SlotMapProps> = ({
             Available ({counts.available})
           </span>
           <span className="inline-flex items-center gap-1.5 font-medium text-[#4B5262]">
-            <span className="h-3 w-3 rounded-[4px] border border-amber-600 bg-amber-200" />
-            Held ({counts.held})
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#4B5262]">
             <span className="h-3 w-3 rounded-[4px] border border-slate-500 bg-slate-400" />
-            Occupied ({counts.taken})
+            Booked / Occupied ({counts.taken})
           </span>
           <span className="inline-flex items-center gap-1.5 font-medium text-[#4B5262]">
             <span className="h-3 w-3 rounded-[4px] border border-dashed border-slate-400 bg-slate-200" />
-            Blocked
+            Blocked ({counts.blocked})
           </span>
           {mode === 'driver' && (
             <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
@@ -183,11 +179,9 @@ export const SlotMap: React.FC<SlotMapProps> = ({
                       ? 'slot-tactile-selected'
                       : slot.status === 'available'
                       ? 'slot-tactile-available'
-                      : slot.status === 'held'
-                      ? 'slot-tactile-held'
-                      : slot.status === 'taken'
-                      ? 'slot-tactile-taken'
-                      : 'slot-tactile-blocked';
+                      : slot.status === 'blocked'
+                      ? 'slot-tactile-blocked'
+                      : 'slot-tactile-taken';
 
                     return (
                       <motion.button

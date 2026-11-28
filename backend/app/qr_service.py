@@ -100,13 +100,28 @@ def decode_qr_image_b64(image_b64: str) -> Optional[str]:
     if img is None:
         return None
 
-    detector = cv2.QRCodeDetector()
-    for candidate in (
+    detectors = []
+    if hasattr(cv2, "QRCodeDetectorAruco"):
+        detectors.append(cv2.QRCodeDetectorAruco())
+    detectors.append(cv2.QRCodeDetector())
+
+    padded = cv2.copyMakeBorder(
+        img, 30, 30, 30, 30, cv2.BORDER_CONSTANT, value=[255, 255, 255]
+    )
+    gray = cv2.cvtColor(padded, cv2.COLOR_BGR2GRAY)
+    candidates = (
+        padded,
+        gray,
+        cv2.resize(padded, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_NEAREST),
+        cv2.resize(padded, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC),
         img,
-        cv2.cvtColor(img, cv2.COLOR_BGR2GRAY),
-        cv2.resize(img, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC),
-    ):
-        decoded, _, _ = detector.detectAndDecode(candidate)
-        if decoded and decoded.strip():
-            return decoded.strip()
+    )
+    for det in detectors:
+        for candidate in candidates:
+            try:
+                decoded, _, _ = det.detectAndDecode(candidate)
+                if decoded and decoded.strip():
+                    return decoded.strip()
+            except Exception:
+                pass
     return None

@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Lock,
   MapPin,
   Maximize2,
   Navigation,
@@ -39,11 +38,14 @@ export const HoldCountdownPage: React.FC = () => {
   const completeParkingSession = useParkViewStore(
     (s) => s.completeParkingSession
   );
+  const cancelAdvanceBooking = useParkViewStore((s) => s.cancelAdvanceBooking);
   const clearActiveBooking = useParkViewStore((s) => s.clearActiveBooking);
   const pushToast = useParkViewStore((s) => s.pushToast);
 
   const [demoExtraMinutes, setDemoExtraMinutes] = useState(0);
   const [qrExpanded, setQrExpanded] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [entryQr, setEntryQr] = useState<{
     qrPayload: string;
     bookingPin: string;
@@ -437,12 +439,32 @@ export const HoldCountdownPage: React.FC = () => {
                   Simulate Barrier Entry (I&apos;ve Arrived at Gate)
                 </button>
 
-                {/* Strict No-Cancellation Notice (Replacing the Cancel button) */}
-                <div className="pt-2 text-center">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-[#4B5262] border border-black/5">
-                    <Lock className="h-3 w-3 text-slate-500" />
-                    Non-Cancellable Ticket • Guaranteed Bay {activeBooking.slotId}
-                  </span>
+                {/* Advance Booking Cancellation & Fee Card */}
+                <div className="rounded-2xl border border-black/8 bg-slate-50 p-3.5 text-xs text-slate-700">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold flex items-center gap-1.5 text-slate-900">
+                      <Clock className="h-3.5 w-3.5 text-slate-600" /> Advance Booking Cancellation
+                    </span>
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-800">
+                      25% Fee
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                    Need to change plans? You can cancel before gate entry. A 25% cancellation fee (₹
+                    {Math.round(
+                      (activeBooking.totalAmount ??
+                        activeBooking.minPrepaidAmount ??
+                        activeBooking.ratePerHour * (activeBooking.durationHours ?? 2)) * 0.25
+                    )}
+                    ) applies; the remaining balance will be refunded directly to your ParkView Wallet.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowCancelModal(true)}
+                    className="mt-2.5 w-full rounded-xl border border-rose-300 bg-rose-50 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition shadow-2xs"
+                  >
+                    Cancel Advance Booking (Refund Available)
+                  </button>
                 </div>
               </div>
             </div>
@@ -646,6 +668,91 @@ export const HoldCountdownPage: React.FC = () => {
           </motion.div>
         )}
       </div>
+
+      {/* Cancellation Confirmation Modal with 25% Cancellation Fee breakdown */}
+      {showCancelModal && activeBooking && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-black/10">
+            <div className="flex items-center justify-between border-b border-black/8 pb-3">
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Cancel Advance Booking?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="rounded-full p-1 text-slate-400 hover:bg-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <p className="text-xs text-slate-600">
+                Cancelling will release <strong>Bay {activeBooking.slotId}</strong> at{' '}
+                <strong>{activeBooking.locationName}</strong> immediately so other drivers can park.
+              </p>
+
+              {(() => {
+                const total =
+                  activeBooking.totalAmount ??
+                  activeBooking.minPrepaidAmount ??
+                  activeBooking.ratePerHour * (activeBooking.durationHours ?? 2);
+                const fee = Math.round(total * 0.25);
+                const refund = Math.max(0, total - fee);
+
+                return (
+                  <div className="rounded-2xl border border-black/8 bg-slate-50 p-4 text-xs space-y-2">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Prepaid Ticket Total:</span>
+                      <span className="font-mono font-bold text-slate-900">₹{total}.00</span>
+                    </div>
+                    <div className="flex justify-between text-rose-600 font-semibold">
+                      <span>Cancellation Fee (25%):</span>
+                      <span className="font-mono font-bold">-₹{fee}.00</span>
+                    </div>
+                    <div className="border-t border-dashed border-black/15 pt-2 flex justify-between text-emerald-800 font-bold text-sm">
+                      <span>Refund to ParkView Wallet:</span>
+                      <span className="font-mono text-emerald-700 font-extrabold">+₹{refund}.00</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <p className="text-[11px] text-slate-500">
+                Refund balance will be credited instantly to your ParkView Wallet.
+              </p>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => setShowCancelModal(false)}
+                className="rounded-xl border border-black/10 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                Keep Booking
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={async () => {
+                  setCancelling(true);
+                  try {
+                    await cancelAdvanceBooking(activeBooking.id);
+                    setShowCancelModal(false);
+                    navigate('/driver', { replace: true });
+                  } finally {
+                    setCancelling(false);
+                  }
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-rose-700 transition"
+              >
+                {cancelling ? 'Cancelling...' : 'Confirm Cancellation & Refund'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {entryQr?.qrImageDataUrl && (
         <QrLightboxModal

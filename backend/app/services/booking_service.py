@@ -577,6 +577,83 @@ class BookingService:
         return booking.to_dict()
 
     @classmethod
+    async def cancel_advance_booking(
+        cls,
+        session: AsyncSession,
+        *,
+        booking_id: str,
+        holder_id: str,
+        reason: str = "Driver cancelled advance booking",
+    ) -> Dict[str, Any]:
+        booking = await session.get(BookingModel, booking_id)
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking not found")
+        if booking.holder_id != holder_id:
+            raise HTTPException(status_code=403, detail="Not your booking")
+        if booking.phase in ("completed", "cancelled", "expired"):
+            raise HTTPException(status_code=400, detail=f"Booking is already {booking.phase}")
+
+        now_ms = cls._now_ms()
+        # 25% cancellation fee, 75% refund to wallet
+        prepaid = booking.total_amount or booking.min_prepaid_amount or 0
+        cancellation_fee = round(prepaid * 0.25)
+        refund_amount = max(0, prepaid - cancellation_fee)
+
+        location, _, slot = await cls._get_validated_entities(
+            session,
+            location_id=booking.location_id,
+            zone_id=booking.zone_id,
+            slot_id=booking.slot_id,
+        )
+        await redis_layer.force_clear_lock(
+            booking.location_id, booking.zone_id, booking.slot_id
+        )
+
+        was_unavailable = slot.status != "available"
+        slot.status = "available"
+        slot.held_until_ms = None
+        slot.locked_by_user_id = None
+        slot.active_lock_id = None
+        slot.version += 1
+
+        booking.phase = "cancelled"
+        booking.exited_at_ms = now_ms
+
+        user_row = await session.get(UserModel, holder_id)
+        if user_row and refund_amount > 0:
+            user_row.wallet_balance += refund_amount
+            session.add(
+                WalletTransactionModel(
+                    id=f"txn-{uuid.uuid4().hex[:8]}",
+                    user_id=holder_id,
+                    title=f"Cancellation Refund • {booking.location_name}",
+                    subtitle=f"Bay {booking.slot_id} • 25% fee (₹{cancellation_fee}) deducted",
+                    amount=refund_amount,
+                    txn_type="credit",
+                    timestamp_label="Just now",
+                    created_at_ms=now_ms,
+                )
+            )
+
+        await cls._recompute_location_counts(session, location)
+        await session.commit()
+        await session.refresh(booking)
+
+        if was_unavailable:
+            await redis_layer.update_slot_status_cache(
+                booking.location_id,
+                booking.zone_id,
+                booking.slot_id,
+                "available",
+                available_delta=1,
+            )
+        return {
+            "booking": booking.to_dict(),
+            "cancellationFee": cancellation_fee,
+            "refundAmount": refund_amount,
+        }
+
+    @classmethod
     async def reap_expired_locks(cls, session: AsyncSession) -> List[Dict[str, Any]]:
         """
         Expire all DB slots & bookings whose temporary checkout lock or 15-min arrival

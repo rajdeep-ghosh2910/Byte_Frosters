@@ -19,7 +19,6 @@ import { SpaceCapturePage } from './pages/organizer/SpaceCapturePage';
 import { OrganizerEditorMonitorPage } from './pages/organizer/OrganizerEditorMonitorPage';
 import { MallDashboardPage } from './pages/mall/MallDashboardPage';
 import { MallCamerasPage } from './pages/mall/MallCamerasPage';
-import { GovernmentPortalPage } from './pages/government/GovernmentPortalPage';
 import { PartnerApplyPage } from './pages/partner/PartnerApplyPage';
 import { PartnerDashboardPage } from './pages/partner/PartnerDashboardPage';
 import { AttendantDashboardPage } from './pages/attendant/AttendantDashboardPage';
@@ -85,8 +84,8 @@ export const App: React.FC = () => {
           <Route path="/mall" element={<MallDashboardPage />} />
           <Route path="/mall/cameras" element={<MallCamerasPage />} />
 
-          {/* Government (Traffic Authority) Experience */}
-          <Route path="/government" element={<GovernmentPortalPage />} />
+          {/* Redirect /government */}
+          <Route path="/government" element={<Navigate to="/driver" replace />} />
 
           {/* ParkView Private Parking Network */}
           <Route path="/partner/apply" element={<PartnerApplyPage />} />

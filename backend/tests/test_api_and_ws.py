@@ -334,3 +334,103 @@ def test_opencv_vision_detect_slots(client: TestClient) -> None:
     assert data["total_bays"] == 8
     assert len(data["boxes"]) == 8
     assert data["annotated_frame_b64"].startswith("data:image/jpeg;base64,")
+
+
+def test_advance_booking_cancellation_fee(client: TestClient) -> None:
+    drv_token = _auth_token(client, "driver", "+91 98300 41290")
+
+    # 1. Top up wallet with 500 for driver so advance booking payment succeeds
+    topup_resp = client.post(
+        "/api/v1/wallet/topup",
+        headers={"Authorization": f"Bearer {drv_token}"},
+        json={"amount": 500, "payment_method": "upi"},
+    )
+    assert topup_resp.status_code == 200
+
+    # Lock an available slot in south-city-mall
+    locs = client.get("/api/v1/locations").json()["locations"]
+    mall = next(l for l in locs if l["id"] == "south-city-mall")
+    zone = mall["zones"][0]
+    avail = next(s for s in zone["slots"] if s["status"] == "available")
+
+    lock_resp = client.post(
+        "/api/v1/locks",
+        headers={"Authorization": f"Bearer {drv_token}"},
+        json={
+            "location_id": "south-city-mall",
+            "zone_id": zone["id"],
+            "slot_id": avail["id"],
+            "ttl_seconds": 60,
+        },
+    )
+    assert lock_resp.status_code == 200
+    lock_id = lock_resp.json()["lock"]["lockId"]
+
+    # 2. Advance booking with total_amount = 80
+    book_resp = client.post(
+        "/api/v1/bookings",
+        headers={"Authorization": f"Bearer {drv_token}"},
+        json={
+            "location_id": "south-city-mall",
+            "zone_id": zone["id"],
+            "slot_id": avail["id"],
+            "lock_id": lock_id,
+            "payment_method": "wallet",
+            "booking_date": "Tomorrow, 29 Nov",
+            "time_slot": "04:00 PM – 06:00 PM",
+            "duration_hours": 2,
+            "vehicle_number": "WB-02-CB-1122",
+            "total_amount": 80,
+        },
+    )
+    assert book_resp.status_code == 200
+    booking_id = book_resp.json()["booking"]["id"]
+
+    wallet_before = client.get(
+        "/api/v1/wallet", headers={"Authorization": f"Bearer {drv_token}"}
+    ).json()["balance"]
+
+    # 3. Cancel advance booking -> 25% fee (20), 75% refund (60)
+    cancel_resp = client.post(
+        f"/api/v1/bookings/{booking_id}/cancel",
+        headers={"Authorization": f"Bearer {drv_token}"},
+    )
+    assert cancel_resp.status_code == 200
+    cancel_data = cancel_resp.json()
+    assert cancel_data["booking"]["phase"] == "cancelled"
+    assert cancel_data["cancellationFee"] == 20
+    assert cancel_data["refundAmount"] == 60
+
+    # 4. Check wallet credited with 60
+    wallet_after = client.get(
+        "/api/v1/wallet", headers={"Authorization": f"Bearer {drv_token}"}
+    ).json()["balance"]
+    assert wallet_after == wallet_before + 60
+
+    # 5. Spot is released back to available
+    locs_after = client.get("/api/v1/locations").json()["locations"]
+    mall_after = next(l for l in locs_after if l["id"] == "south-city-mall")
+    zone_after = next(z for z in mall_after["zones"] if z["id"] == zone["id"])
+    slot_after = next(s for s in zone_after["slots"] if s["id"] == avail["id"])
+    assert slot_after["status"] == "available"
+
+
+def test_uber_h3_nearest_dispatch(client: TestClient) -> None:
+    # Near Quest Mall coordinates
+    resp = client.get("/api/v1/h3/nearest?lat=22.542&lng=88.363&mode=all")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["resolution"] == 8
+    assert data["driverH3Cell"] == "883cf2c625fffff"
+    assert data["nearestMatch"]["h3Ring"] == 0
+    assert data["nearestMatch"]["isTatkalEligible"] is True
+    assert any(m["location"]["id"] == "quest-mall" and m["h3Ring"] == 0 for m in data["rankedMatches"])
+
+    # Tatkal mode query strictly filters to Ring 0 & Ring 1 (<=1km)
+    tatkal_resp = client.get("/api/v1/h3/nearest?lat=22.542&lng=88.363&mode=tatkal")
+    assert tatkal_resp.status_code == 200
+    tatkal_data = tatkal_resp.json()
+    assert len(tatkal_data["rankedMatches"]) >= 1
+    assert all(m["isTatkalEligible"] for m in tatkal_data["rankedMatches"])
+
+

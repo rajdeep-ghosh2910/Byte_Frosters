@@ -273,6 +273,14 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
     wallet_before = client.get(
         "/api/v1/wallet", headers={"Authorization": f"Bearer {cust_token}"}
     ).json()["balance"]
+    if wallet_before < 180:
+        topup_resp = client.post(
+            "/api/v1/wallet/topup",
+            headers={"Authorization": f"Bearer {cust_token}"},
+            json={"amount": 500},
+        )
+        assert topup_resp.status_code == 200
+        wallet_before = topup_resp.json()["balance"]
     auth_pay = client.post(
         "/api/v1/payments/authorise",
         headers={"Authorization": f"Bearer {cust_token}"},

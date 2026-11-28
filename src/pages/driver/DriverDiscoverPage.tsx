@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
+  Calendar,
   Footprints,
   MapPin,
   Navigation,
   Search,
   Sparkles,
   Star,
+  Zap,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { GoogleParkingMap } from '../../components/shared/GoogleParkingMap';
@@ -16,24 +18,29 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useParkViewStore } from '../../store/useParkViewStore';
 import { LocationCategory } from '../../types/parking';
 import {
-  estimateDrivingMinutes,
   formatDistanceKm,
   haversineKm,
 } from '../../lib/geo';
+import {
+  runUberH3ShortestMatchAlgorithm,
+  UberH3Match,
+} from '../../lib/uberH3Algorithm';
 import { privateNetworkApi } from '../../lib/privateApi';
 
 const FILTERS: { id: LocationCategory | 'all'; label: string }[] = [
   { id: 'all', label: 'All Zones' },
   { id: 'mall', label: 'Malls' },
   { id: 'event', label: 'Events' },
-  { id: 'govt', label: 'Roadside / Govt' },
   { id: 'PRIVATE_PROPERTY', label: 'Private Network' },
 ];
 
 /**
- * 3a. DRIVER HOME / DISCOVER (Google Maps Connected)
- * Shows driver's exact GPS location, highlights the shortest parking spot from their spot,
- * and sorts nearby bays dynamically by real Haversine distance.
+ * 3a. DRIVER HOME / DISCOVER (Powered by Uber H3 Hexagonal Spatial Index Algorithm)
+ * Uses Uber H3 algorithm to:
+ * - Map driver GPS to home H3 hexagon cell (Resolution 8)
+ * - Map parking locations to concentric H3 k-rings (Ring 0, Ring 1, Ring 2...)
+ * - Select the shortest optimal parking spot via concentric hex ring expansion & dispatch cost
+ * - Enforce Tatkal booking to Ring 0 & Ring 1 (<= 1.0 km)
  */
 export const DriverDiscoverPage: React.FC = () => {
   const navigate = useNavigate();
@@ -58,6 +65,7 @@ export const DriverDiscoverPage: React.FC = () => {
   const [coveredOnly, setCoveredOnly] = useState(false);
   const [securedOnly, setSecuredOnly] = useState(false);
   const [matchingPrivateLocIds, setMatchingPrivateLocIds] = useState<Set<string> | null>(null);
+  const [bookingCategoryMode, setBookingCategoryMode] = useState<'all' | 'tatkal' | 'advance'>('all');
 
   const requestExactGps = useCallback(
     (silent = false) => {
@@ -81,8 +89,8 @@ export const DriverDiscoverPage: React.FC = () => {
           setGpsLoading(false);
           if (!silent) {
             pushToast({
-              title: 'Exact GPS location locked',
-              description: 'Sorted parking spots by shortest distance from you.',
+              title: 'Exact GPS locked — Uber H3 Grid Calculated',
+              description: 'Mapped to your nearest Uber hexagonal cell.',
               tone: 'success',
             });
           }
@@ -104,12 +112,10 @@ export const DriverDiscoverPage: React.FC = () => {
     [setUserLocation, pushToast]
   );
 
-  // Attempt silent GPS lock on initial load
   useEffect(() => {
     requestExactGps(true);
   }, [requestExactGps]);
 
-  // Simulate live lot status changes every 4.5s
   useEffect(() => {
     const interval = setInterval(() => {
       tickSimulatedLotActivity();
@@ -117,7 +123,6 @@ export const DriverDiscoverPage: React.FC = () => {
     return () => clearInterval(interval);
   }, [tickSimulatedLotActivity]);
 
-  // Sync Private Parking Network attribute filters when active
   useEffect(() => {
     const needsPrivateQuery =
       activeCategory === 'PRIVATE_PROPERTY' ||
@@ -147,32 +152,51 @@ export const DriverDiscoverPage: React.FC = () => {
       .catch(() => setMatchingPrivateLocIds(null));
   }, [activeCategory, vehicleFilter, coveredOnly, securedOnly, searchQuery]);
 
-  // Filter & sort by shortest real distance from driver's exact location
-  const filteredWithDistance = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return locations
-      .filter((loc) => {
-        const matchesCat =
-          activeCategory === 'all' || loc.category === activeCategory;
-        const matchesPrivateAttrs =
-          loc.category !== 'PRIVATE_PROPERTY' ||
-          !matchingPrivateLocIds ||
-          matchingPrivateLocIds.has(loc.id);
-        const matchesQuery =
-          !q ||
-          loc.name.toLowerCase().includes(q) ||
-          loc.neighborhood.toLowerCase().includes(q) ||
-          loc.address.toLowerCase().includes(q);
-        return matchesCat && matchesPrivateAttrs && matchesQuery;
-      })
-      .map((loc) => ({
-        ...loc,
-        liveDistanceKm: haversineKm(userLocation, loc.coordinates),
-      }))
-      .sort((a, b) => a.liveDistanceKm - b.liveDistanceKm);
-  }, [locations, activeCategory, matchingPrivateLocIds, searchQuery, userLocation]);
+  // Execute Uber H3 Hexagonal Spatial Indexing Algorithm
+  const uberH3Result = useMemo(() => {
+    return runUberH3ShortestMatchAlgorithm(userLocation, locations, bookingCategoryMode);
+  }, [userLocation, locations, bookingCategoryMode]);
 
-  const nearestLocation = filteredWithDistance[0] ?? null;
+  // Filter ranked H3 matches by search query and category filters
+  const filteredH3Matches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return uberH3Result.rankedLocations.filter((m) => {
+      const loc = m.location;
+      const matchesCat =
+        activeCategory === 'all' || loc.category === activeCategory;
+      const matchesPrivateAttrs =
+        loc.category !== 'PRIVATE_PROPERTY' ||
+        !matchingPrivateLocIds ||
+        matchingPrivateLocIds.has(loc.id);
+      const matchesQuery =
+        !q ||
+        loc.name.toLowerCase().includes(q) ||
+        loc.neighborhood.toLowerCase().includes(q) ||
+        loc.address.toLowerCase().includes(q);
+      return matchesCat && matchesPrivateAttrs && matchesQuery;
+    });
+  }, [uberH3Result, activeCategory, matchingPrivateLocIds, searchQuery]);
+
+  // Nearest match according to Uber H3 algorithm
+  const nearestH3Match: UberH3Match | null = filteredH3Matches[0] ?? null;
+  const nearestLocation = nearestH3Match?.location ?? null;
+
+  // Filtered raw locations for GoogleParkingMap
+  const locationsForMap = useMemo(() => {
+    return filteredH3Matches.map((m) => m.location);
+  }, [filteredH3Matches]);
+
+  const tatkalCount = uberH3Result.rankedLocations.filter((m) => m.isTatkalEligible).length;
+
+  const handleSimulateNearGps = () => {
+    // 450m from Quest Mall
+    setUserLocation({ lat: 22.542, lng: 88.363 }, 'gps');
+    pushToast({
+      title: 'Simulated 1km Vicinity Active',
+      description: 'Driver in Quest Mall H3 cell (Ring 0). ⚡ Tatkal unlocked!',
+      tone: 'success',
+    });
+  };
 
   return (
     <DriverShell>
@@ -180,10 +204,16 @@ export const DriverDiscoverPage: React.FC = () => {
         {/* Top Greeting & Active Hold Banner */}
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="font-mono-tabular text-xs font-semibold uppercase tracking-[0.16em] text-[#0D9488]">
-              Google Maps •{' '}
-              {locationSource === 'gps' ? 'Exact GPS Active' : 'Kolkata Grid'}
-            </p>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
+                <Zap className="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
+                Smart Proximity Dispatch
+              </span>
+              <span className="text-slate-300">•</span>
+              <span className="text-xs text-slate-500 font-semibold">
+                {locationSource === 'gps' ? 'Exact GPS' : 'Kolkata Grid'}
+              </span>
+            </div>
             <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#111318] sm:text-3xl">
               Where are you going?
             </h1>
@@ -196,7 +226,7 @@ export const DriverDiscoverPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate(`/driver/hold/${activeBooking.id}`)}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#0D9488] px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-[#0F766E]"
+                className="inline-flex items-center gap-2 rounded-2xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-800"
               >
                 <span className="h-2 w-2 rounded-full bg-amber-300 animate-ping" />
                 <span>
@@ -209,10 +239,70 @@ export const DriverDiscoverPage: React.FC = () => {
             )}
         </header>
 
-        {/* Glassmorphism Search + Filter Chips */}
-        <div className="mt-5 space-y-3">
+        {/* Tatkal vs Advance Booking Mode Switcher */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white p-2.5 shadow-sm">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBookingCategoryMode('all')}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                bookingCategoryMode === 'all'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              All Zones
+            </button>
+            <button
+              type="button"
+              onClick={() => setBookingCategoryMode('tatkal')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition ${
+                bookingCategoryMode === 'tatkal'
+                  ? 'bg-amber-500 text-slate-950 shadow-md ring-2 ring-amber-400'
+                  : 'bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5 fill-amber-950" />
+              <span>⚡ Tatkal (≤1km Vicinity)</span>
+              {tatkalCount > 0 && (
+                <span className="rounded-full bg-amber-950 px-1.5 py-0.2 text-[10px] font-bold text-amber-200">
+                  {tatkalCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBookingCategoryMode('advance')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+                bookingCategoryMode === 'advance'
+                  ? 'bg-emerald-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              <span>📅 Advance Booking</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-slate-500 hidden sm:inline">
+              Auto-dispatches nearest parking based on your location
+            </span>
+            <button
+              type="button"
+              onClick={handleSimulateNearGps}
+              className="inline-flex items-center gap-1 rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-200"
+            >
+              <Zap className="h-3 w-3 fill-amber-700" />
+              Simulate ≤1km
+            </button>
+          </div>
+        </div>
+
+        {/* Search + Filter Chips */}
+        <div className="mt-4 space-y-3">
           <div className="liquid-glass flex items-center gap-3 rounded-2xl px-4 py-3">
-            <Search className="h-5 w-5 shrink-0 text-[#0D9488]" />
+            <Search className="h-5 w-5 shrink-0 text-emerald-700" />
             <input
               type="search"
               value={searchQuery}
@@ -256,7 +346,7 @@ export const DriverDiscoverPage: React.FC = () => {
             })}
           </div>
 
-          {/* Vehicle Type, Mode, Covered & Security Filters + Monthly Pass shortcut */}
+          {/* Vehicle Type, Mode, Covered & Security Filters */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -317,20 +407,21 @@ export const DriverDiscoverPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Bento Grid: Live Google Map + Shortest Parking Spotlight */}
+        {/* Bento Grid: Live Google Map + Uber Hexagons + Tatkal Spotlight */}
         <section className="mt-6 grid gap-5 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <GoogleParkingMap
-              locations={filteredWithDistance}
+              locations={locationsForMap}
               userLocation={userLocation}
               locationSource={locationSource}
               selectedLocationId={focusedPinId ?? nearestLocation?.id ?? null}
               nearestLocationId={nearestLocation?.id ?? null}
               onSelectLocation={(id) => setFocusedPinId(id)}
               onViewLocation={(id) => navigate(`/driver/location/${id}`)}
+              onInstantTatkalBook={(id) => navigate(`/driver/location/${id}/slots?mode=tatkal`)}
+              onSimulateNearGps={handleSimulateNearGps}
               onRequestGps={() => requestExactGps(false)}
               onDestinationPicked={({ name, coords }) => {
-                // Find the shortest parking spot from the searched destination
                 const sorted = [...locations].sort(
                   (a, b) =>
                     haversineKm(coords, a.coordinates) -
@@ -351,20 +442,27 @@ export const DriverDiscoverPage: React.FC = () => {
             />
           </div>
 
-          {/* Right Bento Column: Shortest Spot Card + Live Stats */}
+          {/* Right Bento Column: Uber H3 Shortest Spot Card + Algorithm Specs */}
           <div className="flex flex-col justify-between gap-4 lg:col-span-5">
-            {nearestLocation ? (
-              <div className="rounded-3xl bg-[#111318] p-6 text-white shadow-lg">
+            {nearestH3Match && nearestLocation ? (
+              <div className="rounded-3xl bg-[#111318] p-6 text-white shadow-lg relative overflow-hidden">
+                {nearestH3Match.isTatkalEligible && (
+                  <div className="absolute right-0 top-0 rounded-bl-2xl bg-amber-500 px-3 py-1 text-[11px] font-black text-slate-950 uppercase tracking-tight shadow-md flex items-center gap-1">
+                    <Zap className="h-3.5 w-3.5 fill-slate-950" />
+                    ⚡ 1km Tatkal Active
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300">
-                    <Sparkles className="h-3.5 w-3.5" /> Shortest From Your Spot
+                    <Sparkles className="h-3.5 w-3.5 text-amber-300" /> Shortest Match
                   </span>
-                  <span className="font-mono-tabular text-xs font-bold text-teal-300">
-                    {formatDistanceKm(nearestLocation.liveDistanceKm)}
+                  <span className="font-mono text-xs font-bold text-teal-300">
+                    {nearestH3Match.distanceText}
                   </span>
                 </div>
 
-                <h2 className="mt-4 font-display text-2xl font-bold leading-snug">
+                <h2 className="mt-2 font-display text-2xl font-bold leading-snug">
                   {nearestLocation.name}
                 </h2>
                 <p className="mt-1 text-xs text-slate-300">
@@ -378,11 +476,21 @@ export const DriverDiscoverPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
+                      navigate(`/driver/location/${nearestLocation.id}/slots?mode=tatkal`)
+                    }
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-amber-500 px-4 py-3 text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-400"
+                  >
+                    <Zap className="h-3.5 w-3.5 fill-slate-950" />
+                    ⚡ Tatkal Book
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
                       navigate(`/driver/location/${nearestLocation.id}/slots`)
                     }
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#0D9488] px-4 py-3 text-xs font-bold text-white transition hover:bg-[#0F766E]"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-emerald-700 px-4 py-3 text-xs font-bold text-white transition hover:bg-emerald-800"
                   >
-                    Pick Slot <ArrowRight className="h-3.5 w-3.5" />
+                    Advance Book <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                   <a
                     href={`https://www.google.com/maps/dir/?api=1&origin=${userLocation.lat},${userLocation.lng}&destination=${nearestLocation.coordinates.lat},${nearestLocation.coordinates.lng}&travelmode=driving`}
@@ -391,7 +499,7 @@ export const DriverDiscoverPage: React.FC = () => {
                     className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-bold text-white transition hover:bg-white/20"
                   >
                     <Navigation className="h-3.5 w-3.5 text-teal-300" />{' '}
-                    Route ({estimateDrivingMinutes(nearestLocation.liveDistanceKm)}m)
+                    Route ({nearestH3Match.drivingMinutes}m)
                   </a>
                 </div>
               </div>
@@ -400,138 +508,204 @@ export const DriverDiscoverPage: React.FC = () => {
             <div className="rounded-3xl border border-black/8 bg-white p-5">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#717889]">
-                  Tonight in Kolkata
+                  Smart Proximity Dispatch
                 </p>
-                <StatusBadge variant="live" label="Live Bays" />
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <Zap className="h-3 w-3 text-emerald-600 fill-emerald-600" />
+                  Active Dispatch
+                </span>
               </div>
               <p className="mt-1.5 font-display text-base font-bold text-[#111318]">
-                Milan Mela Navratri &amp; Garba
+                Shortest Route &amp; Tatkal Vicinity
               </p>
               <p className="mt-0.5 text-xs text-[#4B5262]">
-                Gate 3 turf bays are filling fast — book ahead with a 15-min
-                hold.
+                Automatically matches you to the closest available parking within 1km driving vicinity for Tatkal, and optimizes the shortest driving route for Advance bookings.
               </p>
-              <button
-                type="button"
-                onClick={() => navigate('/driver/location/navratri-milan-mela')}
-                className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#EA580C] hover:underline"
-              >
-                Reserve Event Spot <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="mt-3 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-emerald-700">
+                  ⚡ 15-min arrival hold on Tatkal
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/driver/location/quest-mall/slots?mode=tatkal')}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:underline"
+                >
+                  Try Tatkal Bay <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Nearby Spots Bento Feed (Sorted by shortest distance) */}
+        {/* Nearby Spots Feed */}
         <section className="mt-8" aria-label="Nearby parking spots">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-bold text-[#111318]">
-              Nearby Spots ({filteredWithDistance.length})
-            </h2>
-            <span className="text-xs text-[#717889]">
-              Sorted by shortest distance from you
-            </span>
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#111318]">
+                {bookingCategoryMode === 'tatkal'
+                  ? `⚡ Tatkal Spots within 1km (${filteredH3Matches.length})`
+                  : `Ranked Parking Zones (${filteredH3Matches.length})`}
+              </h2>
+              <p className="text-xs text-[#717889]">
+                Ranked by shortest driving distance &amp; travel time
+              </p>
+            </div>
+            {bookingCategoryMode === 'tatkal' && (
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 border border-amber-300">
+                ⚡ Within 1km Vicinity
+              </span>
+            )}
           </div>
 
-          {filteredWithDistance.length === 0 ? (
-            <div className="mt-4 rounded-3xl border border-dashed border-black/15 bg-white p-10 text-center">
-              <p className="font-display text-base font-bold text-[#111318]">
-                No parking zones match &ldquo;{searchQuery}&rdquo;
+          {filteredH3Matches.length === 0 ? (
+            <div className="mt-4 rounded-3xl border border-dashed border-amber-300 bg-amber-50/50 p-10 text-center">
+              <Zap className="mx-auto h-8 w-8 text-amber-500 animate-pulse" />
+              <p className="mt-2 font-display text-base font-bold text-[#111318]">
+                {bookingCategoryMode === 'tatkal'
+                  ? 'No parking spaces within 1.0 km vicinity'
+                  : `No parking zones match "${searchQuery}"`}
               </p>
               <p className="mt-1 text-xs text-[#4B5262]">
-                Try clearing filters or searching for Park Street, Quest Mall, or
-                Salt Lake.
+                {bookingCategoryMode === 'tatkal'
+                  ? 'Click "Simulate ≤ 1km" to test proximity to Quest Mall.'
+                  : 'Try clearing filters or searching for Park Street or Quest Mall.'}
               </p>
+              {bookingCategoryMode === 'tatkal' && (
+                <div className="mt-4 flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleSimulateNearGps}
+                    className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 shadow hover:bg-amber-400"
+                  >
+                    Simulate 1km Vicinity
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBookingCategoryMode('all')}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Show All Zones
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredWithDistance.map((loc, idx) => (
-                <motion.article
-                  key={loc.id}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.04 }}
-                  className={`group flex flex-col justify-between rounded-3xl border bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${
-                    idx === 0
-                      ? 'border-[#0D9488]/40 ring-1 ring-[#0D9488]/20'
-                      : 'border-black/8'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <StatusBadge
-                          variant={
-                            loc.category === 'govt'
-                              ? 'drivers_only'
-                              : loc.category
-                          }
-                        />
-                        {idx === 0 && (
-                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            Shortest
+              {filteredH3Matches.map((match, idx) => {
+                const loc = match.location;
+                const isShortestMatch = idx === 0;
+
+                return (
+                  <motion.article
+                    key={loc.id}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: idx * 0.04 }}
+                    className={`group flex flex-col justify-between rounded-3xl border bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${
+                      match.isTatkalEligible
+                        ? 'border-amber-400/80 ring-2 ring-amber-400/20'
+                        : isShortestMatch
+                        ? 'border-emerald-600/40 ring-1 ring-emerald-600/20'
+                        : 'border-black/8'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge variant={loc.category} />
+                          {isShortestMatch && (
+                            <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                              Uber Shortest
+                            </span>
+                          )}
+                          {match.isTatkalEligible && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase text-amber-950 shadow-xs">
+                              <Zap className="h-2.5 w-2.5 fill-amber-950" />
+                              ≤1km Tatkal
+                            </span>
+                          )}
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4B5262]">
+                          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                          {loc.rating}
+                        </span>
+                      </div>
+
+                      <h3 className="mt-2 font-display text-lg font-bold text-[#111318]">
+                        {loc.name}
+                      </h3>
+                      <p className="mt-0.5 flex items-center gap-1 text-xs text-[#717889]">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        {loc.neighborhood} •{' '}
+                        <strong className="font-mono-tabular text-[#111318]">
+                          {match.distanceText}
+                        </strong>{' '}
+                        ({match.drivingMinutes} min)
+                      </p>
+
+                      <div className="mt-4 flex items-center justify-between rounded-2xl bg-[#F6F5F1] px-3.5 py-2.5">
+                        <div>
+                          <span className="font-mono-tabular text-lg font-bold text-[#111318]">
+                            ₹{loc.pricePerHour}
                           </span>
-                        )}
+                          <span className="text-xs text-[#717889]">/hr</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="font-mono-tabular text-sm font-bold text-emerald-700">
+                            {loc.availableSpots} open
+                          </span>
+                          <span className="block text-[11px] text-[#717889]">
+                            of {loc.totalSpots} bays
+                          </span>
+                        </div>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4B5262]">
-                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                        {loc.rating}
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between border-t border-black/6 pt-3.5">
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#4B5262]">
+                        <Footprints className="h-3.5 w-3.5 text-[#0D9488]" />
+                        {loc.walkMinutes} min walk
                       </span>
-                    </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFocusedPinId(loc.id)}
+                          className="rounded-xl border border-black/10 px-2.5 py-2 text-xs font-bold text-[#4B5262] hover:bg-[#F6F5F1]"
+                        >
+                          Map
+                        </button>
 
-                    <h3 className="mt-3 font-display text-lg font-bold text-[#111318]">
-                      {loc.name}
-                    </h3>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-[#717889]">
-                      <MapPin className="h-3.5 w-3.5 shrink-0" />
-                      {loc.neighborhood} •{' '}
-                      <strong className="font-mono-tabular text-[#111318]">
-                        {formatDistanceKm(loc.liveDistanceKm)}
-                      </strong>
-                    </p>
+                        {/* Tatkal Booking Button with Icon */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/driver/location/${loc.id}/slots?mode=tatkal`)
+                          }
+                          title={match.isTatkalEligible ? 'Instant Tatkal Booking (Within 1km)' : 'Tatkal Booking'}
+                          className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-black transition ${
+                            match.isTatkalEligible
+                              ? 'bg-amber-500 text-slate-950 shadow-xs hover:bg-amber-400 ring-1 ring-amber-400'
+                              : 'border border-amber-400/80 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                          }`}
+                        >
+                          <Zap className="h-3.5 w-3.5 fill-current text-amber-600" />
+                          <span>Tatkal</span>
+                        </button>
 
-                    <div className="mt-4 flex items-center justify-between rounded-2xl bg-[#F6F5F1] px-3.5 py-2.5">
-                      <div>
-                        <span className="font-mono-tabular text-lg font-bold text-[#111318]">
-                          ₹{loc.pricePerHour}
-                        </span>
-                        <span className="text-xs text-[#717889]">/hr</span>
+                        {/* Advance Booking Button */}
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/driver/location/${loc.id}/slots`)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-800"
+                        >
+                          <span>Advance</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                      <div className="text-right">
-                        <span className="font-mono-tabular text-sm font-bold text-emerald-700">
-                          {loc.availableSpots} open
-                        </span>
-                        <span className="block text-[11px] text-[#717889]">
-                          of {loc.totalSpots} bays
-                        </span>
-                      </div>
                     </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-black/6 pt-3.5">
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-[#4B5262]">
-                      <Footprints className="h-3.5 w-3.5 text-[#0D9488]" />
-                      {loc.walkMinutes} min walk
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setFocusedPinId(loc.id)}
-                        className="rounded-xl border border-black/10 px-2.5 py-2 text-xs font-bold text-[#4B5262] hover:bg-[#F6F5F1]"
-                      >
-                        Map
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/driver/location/${loc.id}`)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#0F766E]"
-                      >
-                        Pick Slot <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </motion.article>
-              ))}
+                  </motion.article>
+                );
+              })}
             </div>
           )}
         </section>

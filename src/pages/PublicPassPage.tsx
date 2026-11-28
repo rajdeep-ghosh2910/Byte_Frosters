@@ -7,7 +7,6 @@ import {
   Clock,
   CreditCard,
   KeyRound,
-  Lock,
   MapPin,
   QrCode,
   ShieldCheck,
@@ -237,7 +236,7 @@ export const PublicPassPage: React.FC = () => {
                 <span className="inline-flex items-center gap-1.5 font-bold">
                   {pass.nonCancellable ? (
                     <>
-                      <Lock className="h-3.5 w-3.5" /> Non-Cancellable Advance Pass
+                      <Clock className="h-3.5 w-3.5" /> Advance Pass (25% Cancellation Fee Policy)
                     </>
                   ) : (
                     <>

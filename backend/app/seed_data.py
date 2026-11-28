@@ -28,10 +28,8 @@ def generate_parking_floor(
             status = "available"
             if h_val < 0.06:
                 status = "blocked"
-            elif h_val < 0.06 + occupancy_bias * 0.72:
-                status = "taken"
             elif h_val < 0.06 + occupancy_bias:
-                status = "held"
+                status = "taken"
 
             size = "standard"
             if r == 0 and c < 2:

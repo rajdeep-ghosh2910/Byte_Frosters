@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Sparkles, Zap } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { SlotMap } from '../../components/shared/SlotMap';
 import { useParkViewStore } from '../../store/useParkViewStore';
@@ -9,10 +9,12 @@ import { useParkViewStore } from '../../store/useParkViewStore';
 /**
  * 3c. SLOT SELECTION MAP
  * Key feature: BookMyShow-style top-down tactile grid with aisles, entry/exit markers,
- * floor/zone switcher, zoom/pan, and a sticky bottom summary bar.
+ * floor/zone switcher, zoom/pan, sticky bottom summary bar, and Tatkal instant bay allocation.
  */
 export const SlotSelectionPage: React.FC = () => {
   const { locationId } = useParams<{ locationId: string }>();
+  const [searchParams] = useSearchParams();
+  const isTatkal = searchParams.get('mode') === 'tatkal';
   const navigate = useNavigate();
 
   const location = useParkViewStore((s) =>
@@ -44,6 +46,18 @@ export const SlotSelectionPage: React.FC = () => {
     return () => clearInterval(timer);
   }, [tickSimulatedLotActivity]);
 
+  // Auto-select nearest available bay if Tatkal mode is active and none is selected
+  useEffect(() => {
+    if (isTatkal && location && !selectedSlotId) {
+      const activeZone =
+        location.zones.find((z) => z.id === activeZoneId) ?? location.zones[0];
+      const firstOpen = activeZone?.slots.find((s) => s.status === 'available');
+      if (firstOpen) {
+        selectSlot(location.id, activeZone.id, firstOpen.id);
+      }
+    }
+  }, [isTatkal, location, activeZoneId, selectedSlotId, selectSlot]);
+
   if (!location) {
     return (
       <DriverShell hideBottomNav>
@@ -68,7 +82,11 @@ export const SlotSelectionPage: React.FC = () => {
   const handleContinue = () => {
     if (!selectedSlot || !activeZone) return;
     startBookingPayment(location.id, activeZone.id, selectedSlot.id);
-    navigate(`/driver/booking/${location.id}`);
+    navigate(
+      isTatkal
+        ? `/driver/booking/${location.id}?mode=tatkal`
+        : `/driver/booking/${location.id}`
+    );
   };
 
   return (
@@ -84,14 +102,21 @@ export const SlotSelectionPage: React.FC = () => {
             >
               <ArrowLeft className="h-4 w-4" /> {location.name}
             </button>
-            <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-[#111318] sm:text-3xl">
-              Select Your Parking Bay
-            </h1>
+            <div className="mt-1 flex items-center gap-2">
+              <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#111318] sm:text-3xl">
+                {isTatkal ? '⚡ Tatkal Instant Bay' : 'Select Your Parking Bay'}
+              </h1>
+              {isTatkal && (
+                <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-xs font-black uppercase text-amber-950 shadow-xs">
+                  ≤1km Vicinity
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2.5">
             {wsConnected && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-800">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                 Live Bay Sync
               </span>
@@ -106,6 +131,23 @@ export const SlotSelectionPage: React.FC = () => {
             </div>
           </div>
         </header>
+
+        {/* Tatkal Banner */}
+        {isTatkal && (
+          <div className="mt-4 flex items-center justify-between rounded-2xl border border-amber-300 bg-amber-50 p-3 shadow-xs">
+            <div className="flex items-center gap-2">
+              <Zap className="h-5 w-5 fill-amber-500 text-amber-600 animate-pulse" />
+              <div>
+                <p className="text-xs font-black text-amber-950">
+                  ⚡ Tatkal Booking Active: Auto-allocated optimal bay in {activeZone?.label}
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  Located within your 1km vicinity. Reserve immediately with guaranteed 15-minute arrival hold without roaming.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Reusable Tactile SlotMap */}
         <div className="mt-6">
@@ -146,20 +188,35 @@ export const SlotSelectionPage: React.FC = () => {
                   <span className="font-mono-tabular text-sm font-bold text-emerald-700">
                     ₹{location.pricePerHour}/hr
                   </span>
+                  {isTatkal && (
+                    <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase text-amber-950">
+                      ⚡ Tatkal
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-[#4B5262]">
-                <p className="text-xs text-[#4B5262]">
-                  {activeZone.shortLabel} • Advance Reservation • Guaranteed Bay
-                </p>
+                  {activeZone.shortLabel} • {isTatkal ? 'Immediate 15m Arrival Hold' : 'Advance Reservation'} • Guaranteed Bay
                 </p>
               </div>
 
               <button
                 type="button"
                 onClick={handleContinue}
-                className="inline-flex items-center gap-2 rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-800"
+                className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-sm font-bold shadow-md transition ${
+                  isTatkal
+                    ? 'bg-amber-500 text-slate-950 hover:bg-amber-400 font-black'
+                    : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                }`}
               >
-                Book Ticket <ArrowRight className="h-4 w-4" />
+                {isTatkal ? (
+                  <>
+                    <Zap className="h-4 w-4 fill-slate-950" /> Confirm Tatkal Bay
+                  </>
+                ) : (
+                  <>
+                    Book Ticket <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
               </button>
             </div>
           </motion.div>

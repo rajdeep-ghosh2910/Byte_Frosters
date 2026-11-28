@@ -2,7 +2,6 @@ import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { ParkViewLogo } from './ParkViewLogo';
-import { RoleSwitcher } from './RoleSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { useParkViewStore } from '../../store/useParkViewStore';
 
@@ -81,7 +80,6 @@ export const RolePortalShell: React.FC<RolePortalShellProps> = ({
         </div>
 
         <div className="space-y-3 border-t border-black/8 pt-4 dark:border-white/10">
-          <RoleSwitcher />
           <div className="flex items-center justify-between px-1">
             <div className="min-w-0">
               <p className="truncate text-xs font-semibold">{userName}</p>
@@ -91,7 +89,13 @@ export const RolePortalShell: React.FC<RolePortalShellProps> = ({
               type="button"
               onClick={() => {
                 logout();
-                navigate('/login');
+                const roleParam =
+                  roleLabel === 'Event Organizer'
+                    ? 'organizer'
+                    : roleLabel === 'Mall / Facility'
+                    ? 'mall'
+                    : 'driver';
+                navigate(`/login?role=${roleParam}`);
               }}
               className="rounded-xl p-2 text-[#717889] hover:bg-[#F6F5F1] hover:text-[#111318] dark:hover:bg-slate-800 dark:hover:text-white"
               aria-label="Sign out"
@@ -109,7 +113,23 @@ export const RolePortalShell: React.FC<RolePortalShellProps> = ({
           <ParkViewLogo size="sm" />
           <div className="flex items-center gap-2">
             <ThemeToggle compact />
-            <RoleSwitcher />
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                const roleParam =
+                  roleLabel === 'Event Organizer'
+                    ? 'organizer'
+                    : roleLabel === 'Mall / Facility'
+                    ? 'mall'
+                    : 'driver';
+                navigate(`/login?role=${roleParam}`);
+              }}
+              className="rounded-xl p-1.5 text-[#717889] hover:bg-[#F6F5F1] hover:text-[#111318] dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="Sign out"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
         {children}

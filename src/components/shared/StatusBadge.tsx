@@ -25,9 +25,9 @@ const VARIANT_STYLES: Record<BadgeVariant, { bg: string; dot?: string; defaultLa
     defaultLabel: 'Available',
   },
   held: {
-    bg: 'bg-amber-50 text-amber-800 border-amber-200',
-    dot: 'bg-amber-500',
-    defaultLabel: 'Held',
+    bg: 'bg-slate-100 text-slate-700 border-slate-300',
+    dot: 'bg-slate-500',
+    defaultLabel: 'Booked',
   },
   taken: {
     bg: 'bg-slate-100 text-slate-700 border-slate-300',
