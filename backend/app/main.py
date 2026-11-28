@@ -4,10 +4,13 @@ import asyncio
 import contextlib
 import json
 import time
+from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .auth import (
@@ -718,3 +721,38 @@ async def slots_websocket(websocket: WebSocket) -> None:
         await ws_manager.disconnect(websocket)
     except Exception:
         await ws_manager.disconnect(websocket)
+
+
+# ---------------------------------------------------------------------------
+# SINGLE-PORT FRONTEND SPA SERVING (http://localhost:8000)
+# ---------------------------------------------------------------------------
+
+_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "dist"
+if (_FRONTEND_DIST / "assets").is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=str(_FRONTEND_DIST / "assets")),
+        name="frontend-assets",
+    )
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+async def serve_frontend_spa(full_path: str) -> Any:
+    if full_path.startswith("api/") or full_path == "api" or full_path.startswith("ws/"):
+        raise HTTPException(status_code=404, detail="Not found")
+    index_file = _FRONTEND_DIST / "index.html"
+    if not index_file.is_file():
+        return {
+            "service": "parkview-fastapi",
+            "docs": "/docs",
+            "health": "/api/v1/health",
+            "note": "Build frontend with `npm run build` to serve SPA on this port.",
+        }
+    if full_path:
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if (
+            _FRONTEND_DIST.resolve() in candidate.parents
+            and candidate.is_file()
+        ):
+            return FileResponse(candidate)
+    return FileResponse(index_file)
