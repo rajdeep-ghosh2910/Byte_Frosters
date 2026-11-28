@@ -5,7 +5,6 @@ import {
   ArrowRight,
   CalendarCheck,
   Clock,
-  ExternalLink,
   Footprints,
   MapPin,
   Navigation,
@@ -14,6 +13,7 @@ import {
   Star,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
+import { InAppRouteModal } from '../../components/shared/InAppRouteModal';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useParkViewStore } from '../../store/useParkViewStore';
 import {
@@ -32,6 +32,8 @@ export const LocationDetailPage: React.FC = () => {
   const { locationId } = useParams<{ locationId: string }>();
   const navigate = useNavigate();
   const userLocation = useParkViewStore((s) => s.userLocation);
+  const locationSource = useParkViewStore((s) => s.locationSource);
+  const setUserLocation = useParkViewStore((s) => s.setUserLocation);
   const currentRole = useParkViewStore((s) => s.role);
   const setSession = useParkViewStore((s) => s.setSession);
   const refreshLocationsFromBackend = useParkViewStore((s) => s.refreshLocationsFromBackend);
@@ -39,6 +41,7 @@ export const LocationDetailPage: React.FC = () => {
   const location = useParkViewStore((s) =>
     s.locations.find((l) => l.id === locationId)
   );
+  const [routeOpen, setRouteOpen] = useState(false);
 
   const [privateProp, setPrivateProp] = useState<PrivatePropertyItem | null>(null);
   const [vehicleReg, setVehicleReg] = useState('WB-02-AB-4321');
@@ -246,17 +249,16 @@ export const LocationDetailPage: React.FC = () => {
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <a
-              href={buildGoogleMapsDirectionsUrl(
-                userLocation,
-                location.coordinates
-              )}
+              href={buildGoogleMapsDirectionsUrl(userLocation, {
+                lat: location.coordinates.lat,
+                lng: location.coordinates.lng,
+              })}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-2 rounded-2xl border border-black/15 bg-white px-4 py-3 text-xs font-bold text-[#111318] transition hover:bg-[#F6F5F1]"
             >
               <Navigation className="h-4 w-4 text-[#2563EB]" />
-              Open in Google Maps
-              <ExternalLink className="h-3.5 w-3.5 opacity-60" />
+              Get Directions on Google Maps
             </a>
             <button
               type="button"
@@ -385,6 +387,22 @@ export const LocationDetailPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      <InAppRouteModal
+        open={routeOpen}
+        onClose={() => setRouteOpen(false)}
+        location={location}
+        userLocation={userLocation}
+        locationSource={locationSource}
+        onRequestGps={() => {
+          navigator.geolocation?.getCurrentPosition((pos) => {
+            setUserLocation(
+              { lat: pos.coords.latitude, lng: pos.coords.longitude },
+              'gps'
+            );
+          });
+        }}
+      />
     </DriverShell>
   );
 };

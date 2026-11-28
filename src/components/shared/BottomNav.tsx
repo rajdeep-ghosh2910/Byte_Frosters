@@ -70,7 +70,9 @@ export const DriverShell: React.FC<DriverShellProps> = ({
           </nav>
 
           {activeBooking &&
-            (activeBooking.phase === 'holding' || activeBooking.phase === 'active') && (
+            (activeBooking.phase === 'confirmed' ||
+              activeBooking.phase === 'holding' ||
+              activeBooking.phase === 'active') && (
               <button
                 type="button"
                 onClick={() => navigate(`/driver/hold/${activeBooking.id}`)}
@@ -78,10 +80,12 @@ export const DriverShell: React.FC<DriverShellProps> = ({
               >
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700">
                   <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                  {activeBooking.phase === 'holding' ? 'Active Hold' : 'Parked Now'}
+                  {activeBooking.phase === 'active'
+                    ? 'Parked Now'
+                    : '🎟️ Confirmed Ticket'}
                 </span>
                 <p className="mt-1 font-display text-sm font-bold text-[#111318]">
-                  Slot {activeBooking.slotId}
+                  Bay {activeBooking.slotId}
                 </p>
                 <p className="truncate text-xs text-[#4B5262]">
                   {activeBooking.locationName}

@@ -63,6 +63,7 @@ export const App: React.FC = () => {
             element={<BookingPaymentPage />}
           />
           <Route path="/driver/hold/:bookingId" element={<HoldCountdownPage />} />
+          <Route path="/driver/ticket/:bookingId" element={<HoldCountdownPage />} />
           <Route path="/driver/history" element={<DriverHistoryPage />} />
           <Route path="/driver/wallet" element={<DriverWalletPage />} />
           <Route

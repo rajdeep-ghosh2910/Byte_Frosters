@@ -86,7 +86,16 @@ interface ParkViewState {
   setHoldSpeedMultiplier: (m: 1 | 30) => void;
 
   startBookingPayment: (locationId: string, zoneId: string, slotId: string) => void;
-  confirmMockPayment: (method: 'upi' | 'card') => Promise<void>;
+  confirmMockPayment: (
+    method: 'upi' | 'card' | 'wallet',
+    advanceDetails?: {
+      bookingDate?: string;
+      timeSlot?: string;
+      durationHours?: number;
+      vehicleNumber?: string;
+      totalAmount?: number;
+    }
+  ) => Promise<void>;
   markDriverArrived: () => Promise<void>;
   expireCurrentHold: () => Promise<void>;
   completeParkingSession: (extraDemoMinutes?: number) => Promise<void>;
@@ -590,7 +599,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     set({ activeBooking: booking });
   },
 
-  confirmMockPayment: async (method) => {
+  confirmMockPayment: async (method, advanceDetails) => {
     const {
       activeBooking,
       locations,
@@ -606,7 +615,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
           location_id: activeBooking.locationId,
           zone_id: activeBooking.zoneId,
           slot_id: activeBooking.slotId,
-          payment_method: method,
+          payment_method: method === 'wallet' ? 'upi' : method,
           hold_speed_multiplier: holdSpeedMultiplier,
           lock_id: activeCheckoutLock?.lockId,
         });
@@ -666,8 +675,25 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     }
 
     const now = Date.now();
-    const effectiveDuration =
-      holdSpeedMultiplier === 30 ? 30 * 1000 : HOLD_DURATION_MS;
+    const durationHours = advanceDetails?.durationHours ?? 2;
+    const totalAmount =
+      advanceDetails?.totalAmount ?? durationHours * activeBooking.ratePerHour;
+    const bookingCode = `BMS-PV-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    const confirmedBooking: ActiveBooking = {
+      ...activeBooking,
+      bookingCode,
+      bookingDate: advanceDetails?.bookingDate ?? 'Today, 28 Nov',
+      timeSlot: advanceDetails?.timeSlot ?? '06:00 PM – 08:00 PM',
+      durationHours,
+      vehicleNumber: advanceDetails?.vehicleNumber ?? 'WB-02-AK-9142',
+      totalAmount,
+      minPrepaidAmount: totalAmount,
+      paymentMethod: method,
+      phase: 'confirmed',
+      createdAt: now,
+      holdExpiresAt: now + 24 * 60 * 60 * 1000,
+    };
 
     set({
       locations: patchSlotInLocations(
@@ -675,23 +701,15 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
         activeBooking.locationId,
         activeBooking.zoneId,
         activeBooking.slotId,
-        'held',
-        now + effectiveDuration
+        'held'
       ),
-      activeBooking: {
-        ...activeBooking,
-        paymentMethod: method,
-        phase: 'holding',
-        createdAt: now,
-        holdExpiresAt: now + effectiveDuration,
-      },
+      activeBooking: confirmedBooking,
+      activeCheckoutLock: null,
     });
 
     pushToast({
-      title: `Slot ${activeBooking.slotId} held for you`,
-      description: `Arrive within ${
-        holdSpeedMultiplier === 30 ? '30s (demo)' : '15:00'
-      } to lock in your bay.`,
+      title: `🎟️ Ticket Confirmed: Bay ${activeBooking.slotId}`,
+      description: `Reserved at ${activeBooking.locationName} for ${confirmedBooking.bookingDate} (${confirmedBooking.timeSlot})`,
       tone: 'success',
     });
   },

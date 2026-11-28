@@ -16,7 +16,7 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useParkViewStore } from '../../store/useParkViewStore';
 import { LocationCategory } from '../../types/parking';
 import {
-  buildGoogleMapsDirectionsUrl,
+  estimateDrivingMinutes,
   formatDistanceKm,
   haversineKm,
 } from '../../lib/geo';
@@ -190,7 +190,8 @@ export const DriverDiscoverPage: React.FC = () => {
           </div>
 
           {activeBooking &&
-            (activeBooking.phase === 'holding' ||
+            (activeBooking.phase === 'confirmed' ||
+              activeBooking.phase === 'holding' ||
               activeBooking.phase === 'active') && (
               <button
                 type="button"
@@ -199,9 +200,9 @@ export const DriverDiscoverPage: React.FC = () => {
               >
                 <span className="h-2 w-2 rounded-full bg-amber-300 animate-ping" />
                 <span>
-                  {activeBooking.phase === 'holding'
-                    ? `Hold Active: ${activeBooking.slotId}`
-                    : `Parked at ${activeBooking.slotId}`}
+                  {activeBooking.phase === 'active'
+                    ? `Parked at ${activeBooking.slotId}`
+                    : `🎟️ Ticket: Bay ${activeBooking.slotId} • View Pass`}
                 </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -328,6 +329,24 @@ export const DriverDiscoverPage: React.FC = () => {
               onSelectLocation={(id) => setFocusedPinId(id)}
               onViewLocation={(id) => navigate(`/driver/location/${id}`)}
               onRequestGps={() => requestExactGps(false)}
+              onDestinationPicked={({ name, coords }) => {
+                // Find the shortest parking spot from the searched destination
+                const sorted = [...locations].sort(
+                  (a, b) =>
+                    haversineKm(coords, a.coordinates) -
+                    haversineKm(coords, b.coordinates)
+                );
+                if (sorted[0]) {
+                  setFocusedPinId(sorted[0].id);
+                  pushToast({
+                    title: `Nearest bay to ${name}`,
+                    description: `${sorted[0].name} (${formatDistanceKm(
+                      haversineKm(coords, sorted[0].coordinates)
+                    )} away)`,
+                    tone: 'info',
+                  });
+                }
+              }}
               gpsLoading={gpsLoading}
             />
           </div>
@@ -366,16 +385,13 @@ export const DriverDiscoverPage: React.FC = () => {
                     Pick Slot <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                   <a
-                    href={buildGoogleMapsDirectionsUrl(
-                      userLocation,
-                      nearestLocation.coordinates
-                    )}
+                    href={`https://www.google.com/maps/dir/?api=1&origin=${userLocation.lat},${userLocation.lng}&destination=${nearestLocation.coordinates.lat},${nearestLocation.coordinates.lng}&travelmode=driving`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-bold text-white transition hover:bg-white/20"
                   >
                     <Navigation className="h-3.5 w-3.5 text-teal-300" />{' '}
-                    Directions
+                    Route ({estimateDrivingMinutes(nearestLocation.liveDistanceKm)}m)
                   </a>
                 </div>
               </div>

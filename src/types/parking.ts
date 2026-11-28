@@ -86,6 +86,7 @@ export interface ParkingLocation {
 
 export type BookingPhase =
   | 'payment'
+  | 'confirmed'
   | 'holding'
   | 'expired'
   | 'active'
@@ -93,19 +94,26 @@ export type BookingPhase =
 
 export interface ActiveBooking {
   id: string;
+  bookingCode?: string; // e.g. "BMS-PV-8421"
   locationId: string;
   locationName: string;
+  locationAddress?: string;
   zoneId: string;
   zoneLabel: string;
   slotId: string;
   ratePerHour: number;
+  durationHours?: number; // e.g. 2
+  bookingDate?: string; // e.g. "Today, 28 Nov"
+  timeSlot?: string; // e.g. "06:00 PM – 08:00 PM"
+  vehicleNumber?: string; // e.g. "WB-02-AK-9142"
+  totalAmount?: number;
   minPrepaidAmount: number;
-  paymentMethod: 'upi' | 'card';
+  paymentMethod: 'upi' | 'card' | 'wallet';
   phase: BookingPhase;
   createdAt: number;
-  /** Timestamp when the 15-minute arrival hold expires */
+  /** Optional legacy arrival expiry */
   holdExpiresAt: number;
-  /** Timestamp when driver clicked "I've arrived" */
+  /** Timestamp when driver clicked "I've arrived" or entered barrier */
   arrivedAt?: number;
   /** Timestamp when driver clicked "Leave and pay" */
   exitedAt?: number;

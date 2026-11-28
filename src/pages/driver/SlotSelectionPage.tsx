@@ -20,7 +20,6 @@ export const SlotSelectionPage: React.FC = () => {
   );
   const selectedSlotId = useParkViewStore((s) => s.selectedSlotId);
   const selectSlot = useParkViewStore((s) => s.selectSlot);
-  const activeCheckoutLock = useParkViewStore((s) => s.activeCheckoutLock);
   const wsConnected = useParkViewStore((s) => s.wsConnected);
   const startBookingPayment = useParkViewStore((s) => s.startBookingPayment);
   const tickSimulatedLotActivity = useParkViewStore(
@@ -149,10 +148,9 @@ export const SlotSelectionPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-[#4B5262]">
-                  {activeZone.shortLabel} • 1 hr min prepaid •{' '}
-                  {activeCheckoutLock
-                    ? `Temp lock ${activeCheckoutLock.lockId} active`
-                    : 'Held 15:00 on pay'}
+                <p className="text-xs text-[#4B5262]">
+                  {activeZone.shortLabel} • Advance Reservation • Guaranteed Bay
+                </p>
                 </p>
               </div>
 
@@ -161,7 +159,7 @@ export const SlotSelectionPage: React.FC = () => {
                 onClick={handleContinue}
                 className="inline-flex items-center gap-2 rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-800"
               >
-                Continue <ArrowRight className="h-4 w-4" />
+                Book Ticket <ArrowRight className="h-4 w-4" />
               </button>
             </div>
           </motion.div>
@@ -169,7 +167,7 @@ export const SlotSelectionPage: React.FC = () => {
           <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/8 bg-white/90 px-4 py-3 text-center backdrop-blur-md">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4B5262]">
               <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
-              Tap any available green bay above to lock it for 15 minutes
+              Tap any available green bay above to select your spot
             </p>
           </div>
         )}

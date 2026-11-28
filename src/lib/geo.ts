@@ -44,32 +44,9 @@ export function buildGoogleMapsDirectionsUrl(
   return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&travelmode=driving`;
 }
 
-let googleMapsPromise: Promise<void> | null = null;
-
 /**
- * Dynamically loads the Google Maps JavaScript SDK when an API key is present.
+ * Fallback city driving ETA (approx 24 km/h average Kolkata urban speed).
  */
-export function loadGoogleMapsScript(apiKey: string): Promise<void> {
-  if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
-  if ((window as unknown as { google?: { maps?: unknown } }).google?.maps) {
-    return Promise.resolve();
-  }
-  if (googleMapsPromise) return googleMapsPromise;
-
-  googleMapsPromise = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
-      apiKey
-    )}&v=weekly`;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      googleMapsPromise = null;
-      reject(new Error('Failed to load Google Maps JS SDK'));
-    };
-    document.head.appendChild(script);
-  });
-
-  return googleMapsPromise;
+export function estimateDrivingMinutes(km: number): number {
+  return Math.max(2, Math.round((km / 24) * 60));
 }
