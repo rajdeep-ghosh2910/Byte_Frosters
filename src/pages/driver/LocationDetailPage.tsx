@@ -9,6 +9,7 @@ import {
   Download,
   Footprints,
   MapPin,
+  Maximize2,
   Navigation,
   QrCode,
   ShieldCheck,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { InAppRouteModal } from '../../components/shared/InAppRouteModal';
+import { QrLightboxModal } from '../../components/shared/QrLightboxModal';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useParkViewStore } from '../../store/useParkViewStore';
 import {
@@ -52,6 +54,7 @@ export const LocationDetailPage: React.FC = () => {
   const [hoursCount, setHoursCount] = useState(2);
   const [confirmedBooking, setConfirmedBooking] = useState<PrivateBookingItem | null>(null);
   const [confirmedQrUrl, setConfirmedQrUrl] = useState<string | null>(null);
+  const [qrExpanded, setQrExpanded] = useState(false);
   const [myPrivateBookings, setMyPrivateBookings] = useState<PrivateBookingItem[]>([]);
   const [bookingBusy, setBookingBusy] = useState(false);
 
@@ -363,11 +366,22 @@ export const LocationDetailPage: React.FC = () => {
               <div className="rounded-2xl border border-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 p-4 text-xs flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-4">
                   {confirmedQrUrl ? (
-                    <img
-                      src={confirmedQrUrl}
-                      alt={`Entry QR Pass ${confirmedBooking.bookingPin}`}
-                      className="h-28 w-28 rounded-xl border border-emerald-200 bg-white p-1.5 shadow-sm"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setQrExpanded(true)}
+                      title="Click to expand QR code"
+                      className="group relative h-28 w-28 shrink-0 cursor-zoom-in rounded-xl border border-emerald-200 bg-white p-1.5 shadow-sm transition hover:scale-105 hover:border-emerald-600"
+                    >
+                      <img
+                        src={confirmedQrUrl}
+                        alt={`Entry QR Pass ${confirmedBooking.bookingPin}`}
+                        style={{ imageRendering: 'pixelated' }}
+                        className="h-full w-full object-contain"
+                      />
+                      <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-md bg-black/75 text-white">
+                        <Maximize2 className="h-3 w-3" />
+                      </span>
+                    </button>
                   ) : (
                     <div className="flex h-28 w-28 items-center justify-center rounded-xl border border-emerald-200 bg-white">
                       <QrCode className="h-10 w-10 text-emerald-700" />
@@ -479,6 +493,20 @@ export const LocationDetailPage: React.FC = () => {
           });
         }}
       />
+
+      {confirmedBooking && confirmedQrUrl && (
+        <QrLightboxModal
+          open={qrExpanded}
+          onClose={() => setQrExpanded(false)}
+          qrImageDataUrl={confirmedQrUrl}
+          title={`${location.name} • Bay ${confirmedBooking.slotId}`}
+          subtitle={`${confirmedBooking.vehicleReg} • Paid ₹${confirmedBooking.amountPaid}`}
+          pin={confirmedBooking.bookingPin}
+          bookingCode={privateProp?.propertyCode || confirmedBooking.id}
+          qrPayload={confirmedBooking.qrPayload}
+          downloadName={`parkview-entry-${confirmedBooking.bookingPin}.png`}
+        />
+      )}
     </DriverShell>
   );
 };

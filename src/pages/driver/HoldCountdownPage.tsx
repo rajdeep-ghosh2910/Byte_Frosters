@@ -10,6 +10,7 @@ import {
   Download,
   Lock,
   MapPin,
+  Maximize2,
   Navigation,
   Receipt,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
+import { QrLightboxModal } from '../../components/shared/QrLightboxModal';
 import { privateNetworkApi } from '../../lib/privateApi';
 import { useParkViewStore } from '../../store/useParkViewStore';
 
@@ -41,6 +43,7 @@ export const HoldCountdownPage: React.FC = () => {
   const pushToast = useParkViewStore((s) => s.pushToast);
 
   const [demoExtraMinutes, setDemoExtraMinutes] = useState(0);
+  const [qrExpanded, setQrExpanded] = useState(false);
   const [entryQr, setEntryQr] = useState<{
     qrPayload: string;
     bookingPin: string;
@@ -315,13 +318,25 @@ export const HoldCountdownPage: React.FC = () => {
 
                 {/* Scannable Entry Pass QR Code */}
                 <div className="rounded-3xl border border-black/10 bg-[#FAF9F6] p-5 text-center">
-                  <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-2xl bg-white p-2 shadow-sm border border-black/8">
+                  <button
+                    type="button"
+                    onClick={() => entryQr?.qrImageDataUrl && setQrExpanded(true)}
+                    disabled={!entryQr?.qrImageDataUrl}
+                    title="Click to expand QR code"
+                    className="group relative mx-auto flex h-36 w-36 cursor-zoom-in items-center justify-center rounded-2xl border border-black/8 bg-white p-2 shadow-sm transition hover:scale-105 hover:border-[#0D9488] hover:shadow-md disabled:cursor-default disabled:hover:scale-100"
+                  >
                     {entryQr?.qrImageDataUrl ? (
-                      <img
-                        src={entryQr.qrImageDataUrl}
-                        alt={`Parking Entry QR ${entryQr.bookingPin}`}
-                        className="h-full w-full object-contain"
-                      />
+                      <>
+                        <img
+                          src={entryQr.qrImageDataUrl}
+                          alt={`Parking Entry QR ${entryQr.bookingPin}`}
+                          style={{ imageRendering: 'pixelated' }}
+                          className="h-full w-full object-contain"
+                        />
+                        <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-lg bg-[#111318]/80 text-white opacity-85 transition group-hover:bg-[#0D9488] group-hover:opacity-100">
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </span>
+                      </>
                     ) : (
                       <div className="relative h-full w-full bg-[radial-gradient(#111318_2px,transparent_2px)] [background-size:12px_12px] flex items-center justify-center">
                         <div className="absolute inset-2 border-4 border-[#111318] rounded-lg pointer-events-none" />
@@ -330,7 +345,12 @@ export const HoldCountdownPage: React.FC = () => {
                         </div>
                       </div>
                     )}
-                  </div>
+                  </button>
+                  {entryQr?.qrImageDataUrl && (
+                    <p className="mt-2 text-[11px] font-semibold text-[#0D9488]">
+                      Click QR to expand full screen
+                    </p>
+                  )}
                   <p className="mt-3 font-mono-tabular text-xs font-bold tracking-widest text-[#111318]">
                     {entryQr ? `PIN ${entryQr.bookingPin} • ${bookingCode}` : bookingCode}
                   </p>
@@ -626,6 +646,20 @@ export const HoldCountdownPage: React.FC = () => {
           </motion.div>
         )}
       </div>
+
+      {entryQr?.qrImageDataUrl && (
+        <QrLightboxModal
+          open={qrExpanded}
+          onClose={() => setQrExpanded(false)}
+          qrImageDataUrl={entryQr.qrImageDataUrl}
+          title={`${activeBooking.locationName} • Bay ${activeBooking.slotId}`}
+          subtitle={`${bookingDate} • ${timeSlot} • ${vehicleNumber}`}
+          pin={entryQr.bookingPin}
+          bookingCode={bookingCode}
+          qrPayload={entryQr.qrPayload}
+          downloadName={`parkview-gate-qr-${entryQr.bookingPin}.png`}
+        />
+      )}
     </DriverShell>
   );
 };
