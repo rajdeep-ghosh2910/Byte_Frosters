@@ -244,6 +244,7 @@ export const DriverDiscoverPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              aria-pressed={bookingCategoryMode === 'all'}
               onClick={() => setBookingCategoryMode('all')}
               className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
                 bookingCategoryMode === 'all'
@@ -255,6 +256,7 @@ export const DriverDiscoverPage: React.FC = () => {
             </button>
             <button
               type="button"
+              aria-pressed={bookingCategoryMode === 'tatkal'}
               onClick={() => setBookingCategoryMode('tatkal')}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition ${
                 bookingCategoryMode === 'tatkal'
@@ -272,6 +274,7 @@ export const DriverDiscoverPage: React.FC = () => {
             </button>
             <button
               type="button"
+              aria-pressed={bookingCategoryMode === 'advance'}
               onClick={() => setBookingCategoryMode('advance')}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
                 bookingCategoryMode === 'advance'
@@ -333,6 +336,7 @@ export const DriverDiscoverPage: React.FC = () => {
                 <button
                   key={f.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setActiveCategory(f.id)}
                   className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
                     active
@@ -376,6 +380,7 @@ export const DriverDiscoverPage: React.FC = () => {
               </select>
               <button
                 type="button"
+                aria-pressed={coveredOnly}
                 onClick={() => setCoveredOnly((v) => !v)}
                 className={`rounded-full border px-3 py-1 font-semibold ${
                   coveredOnly
@@ -387,6 +392,7 @@ export const DriverDiscoverPage: React.FC = () => {
               </button>
               <button
                 type="button"
+                aria-pressed={securedOnly}
                 onClick={() => setSecuredOnly((v) => !v)}
                 className={`rounded-full border px-3 py-1 font-semibold ${
                   securedOnly

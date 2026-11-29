@@ -525,10 +525,16 @@ export const LoginPage: React.FC = () => {
               className={`rounded-full border px-3 py-1.5 font-mono-tabular text-xs font-semibold shadow-2xs ${
                 backendOnline === false
                   ? 'border-amber-400/60 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
-                  : 'border-emerald-900/10 bg-white text-slate-600 dark:border-emerald-500/20 dark:bg-[#111B16] dark:text-emerald-200'
+                  : backendOnline
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/50 dark:text-emerald-200'
+                  : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#111B16] dark:text-slate-300'
               }`}
             >
-              {backendOnline === false ? 'API Offline (:8000)' : 'Kolkata Edition'}
+              {backendOnline === false
+                ? 'API Offline (:8000)'
+                : backendOnline
+                ? 'API Connected'
+                : 'Checking API...'}
             </span>
             <ThemeToggle />
           </div>
@@ -544,10 +550,10 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        <div className="mt-8 grid gap-8 lg:grid-cols-12 lg:items-start">
+        <div className="mt-6 grid gap-6 lg:grid-cols-12 lg:items-start">
           {/* Left: Claymorphic Role Selector (7 cols — original structure) */}
           <section className="lg:col-span-7" aria-label="Select your role">
-            <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
               Choose how you use <span className="text-emerald-700 dark:text-emerald-400">ParkView</span>
             </h1>
             <p className="mt-2 max-w-xl text-sm text-slate-600 dark:text-slate-300">
@@ -566,7 +572,7 @@ export const LoginPage: React.FC = () => {
                     <motion.div
                       whileHover={{ y: -3 }}
                       onClick={() => handleRoleSelect(role)}
-                      className={`clay-card relative flex h-full cursor-pointer flex-col justify-between p-5 text-left transition-all ${
+                      className={`clay-card relative flex h-full cursor-pointer flex-col justify-between p-4 text-left transition-all ${
                         active
                           ? `ring-2 ${role.accentRing} border-emerald-600 bg-white shadow-md dark:border-emerald-500 dark:bg-[#111B16]`
                           : 'border border-emerald-900/10 bg-white/70 hover:border-emerald-500/40 hover:bg-white dark:border-emerald-500/20 dark:bg-[#0D1611]/80 dark:hover:bg-[#111B16]'
@@ -575,20 +581,20 @@ export const LoginPage: React.FC = () => {
                       <div className="w-full">
                         <div className="flex w-full items-center justify-between">
                           <div
-                            className={`clay-pill flex h-12 w-12 items-center justify-center transition-colors ${
+                            className={`clay-pill flex h-10 w-10 items-center justify-center transition-colors ${
                               active
                                 ? 'bg-emerald-700 text-white dark:bg-emerald-600'
                                 : `${role.accentBg} ${role.accentText}`
                             }`}
                           >
-                            <Icon className="h-6 w-6" />
+                            <Icon className="h-5 w-5" />
                           </div>
                           {active && (
                             <CheckCircle2 className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                           )}
                         </div>
 
-                        <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                        <h2 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
                           {role.title}
                         </h2>
                         <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
@@ -596,7 +602,7 @@ export const LoginPage: React.FC = () => {
                         </p>
                       </div>
 
-                      <div className="mt-4 flex flex-col gap-2">
+                      <div className="mt-3 flex flex-col gap-2">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -624,18 +630,18 @@ export const LoginPage: React.FC = () => {
                     {role.id === 'organizer' && (
                       <motion.div
                         whileHover={{ y: -3 }}
-                        className="clay-card relative flex h-full flex-col justify-between border border-emerald-300/80 p-5 text-left dark:border-emerald-500/35"
+                        className="clay-card relative flex h-full flex-col justify-between border border-emerald-300/80 p-4 text-left dark:border-emerald-500/35"
                       >
                         <div>
                           <div className="flex w-full items-center justify-between">
-                            <div className="clay-pill flex h-12 w-12 items-center justify-center bg-emerald-700 text-white dark:bg-emerald-600">
-                              <Warehouse className="h-6 w-6" />
+                            <div className="clay-pill flex h-10 w-10 items-center justify-center bg-emerald-700 text-white dark:bg-emerald-600">
+                              <Warehouse className="h-5 w-5" />
                             </div>
                             <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                               Private Network
                             </span>
                           </div>
-                          <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                          <h2 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
                             Become a Parking Partner
                           </h2>
                           <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
@@ -658,7 +664,7 @@ export const LoginPage: React.FC = () => {
             </div>
 
             {/* Private Parking Network Role Portals */}
-            <div className="mt-5 rounded-2xl border border-emerald-900/10 bg-white/80 p-4 dark:border-emerald-500/20 dark:bg-[#111B16]">
+            <div className="mt-4 rounded-2xl border border-emerald-900/10 bg-white/80 p-3.5 dark:border-emerald-500/20 dark:bg-[#111B16]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
                   ParkView Private Parking Network • Portals
@@ -711,7 +717,7 @@ export const LoginPage: React.FC = () => {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.22 }}
-                className="clay-card p-6 sm:p-7"
+                className="clay-card p-5 sm:p-6"
               >
                 {/* Header */}
                 <div className="mb-4 flex items-center justify-between">

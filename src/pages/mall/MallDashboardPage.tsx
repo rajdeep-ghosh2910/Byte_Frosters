@@ -757,7 +757,7 @@ export const MallDashboardPage: React.FC = () => {
           {/* Pricing Setup */}
           <form
             onSubmit={handleSaveRates}
-            className="rounded-3xl border border-black/8 bg-white p-6 lg:col-span-4 shadow-sm"
+            className="min-w-0 rounded-3xl border border-black/8 bg-white p-6 lg:col-span-4 shadow-sm"
           >
             <div className="flex items-center gap-2 border-b border-black/8 pb-3">
               <IndianRupee className="h-4 w-4 text-[#2563EB]" />
@@ -828,7 +828,7 @@ export const MallDashboardPage: React.FC = () => {
           </form>
 
           {/* Reusable SlotMap displaying empty vs occupied bays (Zero 'Held') */}
-          <div className="lg:col-span-8">
+          <div className="min-w-0 lg:col-span-8">
             <div className="rounded-3xl border border-black/8 bg-white p-6 shadow-sm">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-black/8 pb-3">
                 <div>

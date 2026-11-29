@@ -7,6 +7,7 @@
   --font-serif: "Inter", system-ui, sans-serif;
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --radius-3xl: 1.25rem;
 
   --color-ground: #F7FAF8;
   --color-surface: #FFFFFF;
@@ -29,6 +30,7 @@
     font-family: var(--font-sans);
     background-color: var(--color-ground);
     color: var(--color-ink);
+    color-scheme: light;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.25s ease, color 0.25s ease;
   }
@@ -49,7 +51,179 @@
   }
 }
 
-/* --- Design Movement Utilities (White & Emerald + Night Mode) --- */
+/* ─────────────────────────────────────────────
+   SEMANTIC DESIGN TOKENS
+   ───────────────────────────────────────────── */
+:root {
+  --pv-surface: #FFFFFF;
+  --pv-surface-muted: #F7FAF8;
+  --pv-border: rgba(6, 78, 59, 0.1);
+  --pv-border-em: rgba(16, 185, 129, 0.2);
+  --pv-text: #111318;
+  --pv-text-secondary: #4B5262;
+  --pv-text-muted: #717889;
+  --pv-radius-card: 20px;
+  --pv-radius-pill: 12px;
+  --pv-radius-sm: 10px;
+  --pv-shadow-card: 0 2px 12px -4px rgba(6, 78, 59, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --pv-shadow-card-hover: 0 8px 24px -8px rgba(6, 78, 59, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+html.dark {
+  --pv-surface: #111B16;
+  --pv-surface-muted: #090F0C;
+  --pv-border: rgba(16, 185, 129, 0.15);
+  --pv-border-em: rgba(16, 185, 129, 0.28);
+  --pv-text: #F0FDF4;
+  --pv-text-secondary: #94A3B8;
+  --pv-text-muted: #64748B;
+  --pv-shadow-card: 0 2px 16px -4px rgba(0, 0, 0, 0.4);
+  --pv-shadow-card-hover: 0 8px 32px -8px rgba(0, 0, 0, 0.55);
+}
+
+/* ─────────────────────────────────────────────
+   SHARED UI UTILITIES
+   ───────────────────────────────────────────── */
+
+/* Standard card */
+.pv-card {
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-card);
+  box-shadow: var(--pv-shadow-card);
+  transition: box-shadow 0.18s ease;
+}
+.pv-card:hover {
+  box-shadow: var(--pv-shadow-card-hover);
+}
+
+/* Section header label */
+.pv-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pv-text-muted);
+}
+
+/* Primary button */
+.pv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: var(--pv-radius-pill);
+  font-size: 0.75rem;
+  font-weight: 700;
+  transition: background-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+  border: none;
+  padding: 0.625rem 1.125rem;
+  white-space: nowrap;
+}
+.pv-btn:active { transform: translateY(1px); }
+.pv-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.pv-btn-primary {
+  background: #059669;
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(5, 150, 105, 0.3);
+}
+.pv-btn-primary:hover:not(:disabled) { background: #047857; }
+
+.pv-btn-secondary {
+  background: var(--pv-surface);
+  color: var(--pv-text);
+  border: 1px solid var(--pv-border);
+}
+.pv-btn-secondary:hover:not(:disabled) {
+  background: var(--pv-surface-muted);
+  border-color: var(--pv-border-em);
+}
+
+.pv-btn-ghost {
+  background: transparent;
+  color: var(--pv-text-secondary);
+}
+.pv-btn-ghost:hover:not(:disabled) {
+  background: var(--pv-surface-muted);
+  color: var(--pv-text);
+}
+
+/* Input field */
+.pv-input {
+  width: 100%;
+  background: var(--pv-surface-muted);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-sm);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.8125rem;
+  color: var(--pv-text);
+  transition: border-color 0.15s ease, background 0.15s ease;
+  outline: none;
+}
+.pv-input:focus {
+  border-color: #059669;
+  background: var(--pv-surface);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
+}
+.pv-input::placeholder {
+  color: var(--pv-text-muted);
+}
+
+/* Status dot */
+.pv-dot-live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10B981;
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+.pv-dot-warn {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #F59E0B;
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+.pv-dot-error {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #EF4444;
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Nav item active indicator */
+.pv-nav-active {
+  position: relative;
+}
+.pv-nav-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20%;
+  bottom: 20%;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: #059669;
+}
+
+html:not(.dark) .bg-\[\#F6F5F1\] {
+  background-color: #F3F8F5 !important;
+}
+
+html:not(.dark) .bg-\[\#ECEAE3\] {
+  background-color: #E9F2EC !important;
+}
+
+html:not(.dark) .bg-\[\#FAF9F6\] {
+  background-color: #F3F8F5 !important;
+}
+
+/* ─────────────────────────────────────────────
+   EXISTING DESIGN MOVEMENT UTILITIES (preserved)
+   ───────────────────────────────────────────── */
 
 /* 1. Crisp Frosted Glass */
 .liquid-glass {
@@ -88,39 +262,40 @@ html.dark .liquid-glass-dark {
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* 2. Elevated Cards (Login & Role Selector Cards) */
+/* 2. Elevated Cards */
 .clay-card {
   background: #FFFFFF;
-  border-radius: 26px;
+  border-radius: 20px;
   border: 1px solid rgba(6, 78, 59, 0.1);
   box-shadow:
-    0 14px 32px -12px rgba(6, 78, 59, 0.1),
+    0 8px 24px -8px rgba(6, 78, 59, 0.1),
     0 2px 6px rgba(15, 23, 42, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
 }
 
 html.dark .clay-card {
   background: #111B16;
   border: 1px solid rgba(16, 185, 129, 0.18);
   box-shadow:
-    0 18px 40px -14px rgba(0, 0, 0, 0.55),
+    0 12px 32px -10px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .clay-pill {
-  border-radius: 18px;
+  border-radius: 14px;
   box-shadow:
-    0 6px 14px -4px rgba(6, 78, 59, 0.12),
+    0 4px 10px -3px rgba(6, 78, 59, 0.1),
     inset 0 1px 2px rgba(255, 255, 255, 0.9);
 }
 
 html.dark .clay-pill {
   box-shadow:
-    0 6px 14px -4px rgba(0, 0, 0, 0.45),
-    inset 0 1px 2px rgba(255, 255, 255, 0.08);
+    0 4px 10px -3px rgba(0, 0, 0, 0.4),
+    inset 0 1px 2px rgba(255, 255, 255, 0.07);
 }
 
-/* 3. Tactile Slots (SlotMap) */
+/* 3. Tactile Slots */
 .neu-lot-surface {
   background: #E9F2EC;
   box-shadow:
@@ -155,8 +330,7 @@ html.dark .slot-tactile-available {
 
 .slot-tactile-available:active {
   transform: translateY(1px) scale(0.97);
-  box-shadow:
-    inset 0 2px 5px rgba(16, 185, 129, 0.25);
+  box-shadow: inset 0 2px 5px rgba(16, 185, 129, 0.25);
 }
 
 .slot-tactile-selected {
@@ -213,13 +387,13 @@ html.dark .slot-tactile-blocked {
   color: #64748B;
 }
 
-/* 4. Spatial UI Depth (Booking & Hold Countdown) */
+/* 4. Spatial UI Depth */
 .spatial-layer {
   background: linear-gradient(165deg, #FFFFFF 0%, #F8FCFA 100%);
   border: 1px solid rgba(6, 78, 59, 0.1);
   box-shadow:
-    0 24px 48px -16px rgba(6, 78, 59, 0.12),
-    0 8px 16px -6px rgba(15, 23, 42, 0.05),
+    0 16px 40px -12px rgba(6, 78, 59, 0.1),
+    0 4px 12px -4px rgba(15, 23, 42, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
@@ -227,11 +401,13 @@ html.dark .spatial-layer {
   background: linear-gradient(165deg, #121D18 0%, #0D1612 100%);
   border: 1px solid rgba(16, 185, 129, 0.18);
   box-shadow:
-    0 24px 48px -16px rgba(0, 0, 0, 0.6),
+    0 16px 40px -12px rgba(0, 0, 0, 0.6),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* Subtle Night Mode surface normalization for inner cards */
+/* ─────────────────────────────────────────────
+   DARK MODE SURFACE NORMALIZATION
+   ───────────────────────────────────────────── */
 html.dark body {
   background-color: #090F0C;
   color: #ECFDF5;
@@ -239,15 +415,20 @@ html.dark body {
 
 html.dark .bg-\[\#F6F5F1\],
 html.dark .bg-\[\#F7FAF8\],
-html.dark .bg-\[\#ECEEF2\] {
+html.dark .bg-\[\#ECEEF2\],
+html.dark .bg-\[\#FAF9F6\] {
   background-color: #090F0C !important;
   color: #ECFDF5;
 }
 
-html.dark .bg-white,
+html.dark .bg-white {
+  background-color: #111B16 !important;
+  color: #ECFDF5;
+}
+
 html.dark .bg-white\/90,
 html.dark .bg-white\/95 {
-  background-color: #111B16 !important;
+  background-color: rgba(17, 27, 22, 0.95) !important;
   color: #ECFDF5;
 }
 
@@ -266,6 +447,14 @@ html.dark .text-slate-500 {
   color: #64748B !important;
 }
 
+html.dark .text-slate-700 {
+  color: #CBD5E1 !important;
+}
+
+html.dark .text-slate-800 {
+  color: #E2E8F0 !important;
+}
+
 html.dark .border-black\/8,
 html.dark .border-black\/10,
 html.dark .border-black\/15,
@@ -273,7 +462,131 @@ html.dark .border-emerald-900\/10 {
   border-color: rgba(16, 185, 129, 0.18) !important;
 }
 
-/* Reduced motion support */
+html.dark .bg-emerald-50 {
+  background-color: #10271D !important;
+}
+
+html.dark .bg-emerald-100 {
+  background-color: #123529 !important;
+}
+
+html.dark .text-emerald-700 {
+  color: #6EE7B7 !important;
+}
+
+html.dark .text-emerald-800 {
+  color: #A7F3D0 !important;
+}
+
+html.dark .text-emerald-900 {
+  color: #D1FAE5 !important;
+}
+
+html.dark .border-emerald-200 {
+  border-color: rgba(52, 211, 153, 0.35) !important;
+}
+
+html.dark .bg-amber-50 {
+  background-color: #2A2111 !important;
+}
+
+html.dark .bg-amber-100 {
+  background-color: #382A10 !important;
+}
+
+html.dark .text-amber-800,
+html.dark .text-amber-900 {
+  color: #FDE68A !important;
+}
+
+html.dark .border-amber-200 {
+  border-color: rgba(251, 191, 36, 0.35) !important;
+}
+
+html.dark .bg-blue-50 {
+  background-color: #111F2E !important;
+}
+
+html.dark .text-blue-800 {
+  color: #BFDBFE !important;
+}
+
+html.dark .border-blue-200 {
+  border-color: rgba(96, 165, 250, 0.35) !important;
+}
+
+html.dark .bg-orange-50 {
+  background-color: #2E1A0F !important;
+}
+
+html.dark .text-orange-800 {
+  color: #FED7AA !important;
+}
+
+html.dark .border-orange-200 {
+  border-color: rgba(251, 146, 60, 0.35) !important;
+}
+
+html.dark .bg-red-50,
+html.dark .bg-rose-50 {
+  background-color: #2C1518 !important;
+}
+
+html.dark .text-red-700,
+html.dark .text-rose-700 {
+  color: #FECACA !important;
+}
+
+html.dark .border-red-200,
+html.dark .border-rose-200 {
+  border-color: rgba(248, 113, 113, 0.35) !important;
+}
+
+/* Dark mode: form input backgrounds */
+html.dark input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+  background-color: #0D1611;
+  color: #F0FDF4;
+  border-color: rgba(16, 185, 129, 0.2);
+}
+
+/* Dark mode: modal / overlay background cards */
+html.dark .bg-\[\#F6F5F1\],
+html.dark .bg-\[\#FAF9F6\] {
+  background-color: #0F1A14 !important;
+}
+
+/* ─────────────────────────────────────────────
+   RESPONSIVE HELPERS
+   ───────────────────────────────────────────── */
+
+/* Safe bottom padding for iPhone home bar */
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 1rem);
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(5, 150, 105, 0.25);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(5, 150, 105, 0.45);
+}
+
+/* Focus ring */
+:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ─────────────────────────────────────────────
+   REDUCED MOTION
+   ───────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

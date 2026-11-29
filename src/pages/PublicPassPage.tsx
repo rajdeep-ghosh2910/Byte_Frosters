@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { privateNetworkApi, VenuePassDetails } from '../lib/privateApi';
 import { ParkViewLogo } from '../components/shared/ParkViewLogo';
+import { ThemeToggle } from '../components/shared/ThemeToggle';
 
 /**
  * Public / Mobile-Scannable Digital Entry Pass opened directly when a driver
@@ -85,13 +86,16 @@ export const PublicPassPage: React.FC = () => {
   }, [bookingId, searchParams]);
 
   return (
-    <div className="min-h-screen bg-[#F6F5F1] px-4 py-6 text-[#111318]">
+    <div className="min-h-screen bg-[#F6F5F1] px-4 py-6 text-[#111318] dark:bg-[#090F0C] dark:text-white">
       <div className="mx-auto max-w-md space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <ParkViewLogo />
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
-            <QrCode className="h-3.5 w-3.5" /> Scanned Digital Pass
-          </span>
+          <div className="flex items-center gap-2">
+            <ThemeToggle compact />
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
+              <QrCode className="h-3.5 w-3.5" /> Scanned Digital Pass
+            </span>
+          </div>
         </div>
 
         {loading && (
@@ -115,7 +119,7 @@ export const PublicPassPage: React.FC = () => {
         )}
 
         {!loading && pass && (
-          <div className="overflow-hidden rounded-3xl border border-black/10 bg-white shadow-xl">
+          <div className="overflow-hidden rounded-3xl border border-black/10 bg-white shadow-xl dark:border-emerald-500/20 dark:bg-[#111B16]">
             {/* Verified Header */}
             <div className="bg-gradient-to-r from-[#064E3B] to-[#0D9488] px-5 py-4 text-white">
               <div className="flex items-center justify-between gap-2">
