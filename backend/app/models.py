@@ -101,8 +101,14 @@ class CreateBookingRequest(BaseModel):
     time_slot: Optional[str] = None
     duration_hours: Optional[int] = Field(default=None, ge=1, le=24)
     vehicle_number: Optional[str] = None
+    vehicle_category: Literal["two_wheeler", "four_wheeler"] = "four_wheeler"
     total_amount: Optional[int] = Field(default=None, ge=0, le=500000)
     payment_auth_id: Optional[str] = None
+    event_id: Optional[str] = None
+    event_name: Optional[str] = None
+    event_venue: Optional[str] = None
+    event_date: Optional[str] = None
+    event_time: Optional[str] = None
 
 
 class AuthorisePaymentRequest(BaseModel):

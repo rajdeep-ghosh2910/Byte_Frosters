@@ -4,10 +4,10 @@ import {
   AlertTriangle,
   Building2,
   Camera,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Compass,
-  LayoutDashboard,
   Lock,
   Plus,
   QrCode,
@@ -29,9 +29,10 @@ import {
   B2BVenue,
 } from '../../types/parking';
 import { b2bEventsApi } from '../../lib/api';
+import { OrganizerConcertsPanel } from './OrganizerConcertsPanel';
 
 export const ORGANIZER_NAV: PortalNavItem[] = [
-  { to: '/organizer', label: 'B2B Aggregator & Live', icon: LayoutDashboard, end: true },
+  { to: '/organizer', label: 'Concerts & Payments', icon: CalendarDays, end: true },
   { to: '/organizer/capture', label: 'AR Space Capture', icon: Camera },
   { to: '/organizer/monitor', label: 'Editor & Grid', icon: SlidersHorizontal },
 ];
@@ -98,13 +99,15 @@ export const OrganizerDashboardPage: React.FC = () => {
   const createOrganizerEvent = useParkViewStore((s) => s.createOrganizerEvent);
 
   // Active Hub Tab: B2B Model 1 (Stadium Aggregator) vs Model 2 (Pop-Up Turf)
-  const [hubTab, setHubTab] = useState<'b2b_model1' | 'popup_model2'>('b2b_model1');
+  const [hubTab, setHubTab] = useState<
+    'concerts' | 'b2b_model1' | 'popup_model2'
+  >('concerts');
 
   // Model 1 Quote & Contract State
   const [venues, setVenues] = useState<B2BVenue[]>([]);
   const [selectedVenueId, setSelectedVenueId] = useState('eden-gardens');
-  const [eventName, setEventName] = useState('KKR vs CSK Derby • IPL 2026 (Eden Gardens)');
-  const [eventDate, setEventDate] = useState('May 18, 2026');
+  const [eventName, setEventName] = useState('Stadium Event • Eden Gardens');
+  const [eventDate, setEventDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [timeWindow, setTimeWindow] = useState('05:00 PM – 10:00 PM');
   const [demandCars, setDemandCars] = useState(2000);
   const [eventHours, setEventHours] = useState(5.0);
@@ -116,6 +119,8 @@ export const OrganizerDashboardPage: React.FC = () => {
   const [passes, setPasses] = useState<B2BEventPass[]>([]);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [lockingContract, setLockingContract] = useState(false);
+  const [quoteMessage, setQuoteMessage] = useState('');
+  const [venueError, setVenueError] = useState('');
 
   // Incident & Self-Healing State
   const [incidentActive, setIncidentActive] = useState(false);
@@ -152,10 +157,13 @@ export const OrganizerDashboardPage: React.FC = () => {
           setVenues(res.venues);
         }
       })
-      .catch(() => {});
-
-    // Initial Quote Generation
-    void handleGenerateQuote();
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setVenueError(
+            err instanceof Error ? err.message : 'Venue directory could not be loaded.'
+          );
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -164,6 +172,8 @@ export const OrganizerDashboardPage: React.FC = () => {
 
   const handleGenerateQuote = async (targetDemand = demandCars, targetHours = eventHours) => {
     setLoadingQuote(true);
+    setQuote(null);
+    setQuoteMessage('');
     try {
       const res = await b2bEventsApi.getQuote({
         venue_id: selectedVenueId,
@@ -175,76 +185,15 @@ export const OrganizerDashboardPage: React.FC = () => {
         margin_percentage: 18.0,
       });
       setQuote(res);
-    } catch {
-      // Fallback robust local calculation if API offline
-      const billableHrs = targetHours + (ingressBufferMins + egressBufferMins) / 60.0;
-      const contractedBays = Math.ceil(targetDemand * 1.05);
-      const grossWholesale = contractedBays * billableHrs * 92;
-      const margin = grossWholesale * 0.18;
-      const gst = (grossWholesale + margin) * 0.18;
-      const total = grossWholesale + margin + gst;
-
-      setQuote({
-        quote_id: `QTE-EDEN-${Date.now().toString().slice(-6)}`,
-        venue_id: selectedVenueId,
-        venue_name: 'Eden Gardens, Kolkata',
-        event_name: eventName,
-        demand_cars: targetDemand,
-        event_duration_hours: targetHours,
-        ingress_buffer_mins: ingressBufferMins,
-        egress_buffer_mins: egressBufferMins,
-        total_billable_hours: billableHrs,
-        contracted_bays: contractedBays,
-        safety_buffer_bays: contractedBays - targetDemand,
-        gross_wholesale_inr: Math.round(grossWholesale),
-        platform_margin_inr: Math.round(margin),
-        platform_margin_percentage: 18.0,
-        gst_18_inr: Math.round(gst),
-        total_contract_inr: Math.round(total),
-        per_car_bundle_cost_inr: Math.round(total / targetDemand),
-        lot_breakdown: [
-          {
-            location_id: 'lot-strand-deck',
-            location_name: 'Strand Road Multi-Level Deck',
-            address: '12 Strand Road, BBD Bagh',
-            distance_km: 1.18,
-            contracted_bays: 650,
-            hourly_wholesale_inr: 100,
-            lot_subtotal_inr: Math.round(650 * billableHrs * 100),
-            optimal_corridors: ['HOWRAH', 'NORTH_KOLKATA'],
-          },
-          {
-            location_id: 'lot-curzon-turf',
-            location_name: 'Curzon Park Turf Ground',
-            address: 'Esplanade East, Maidan Corridor',
-            distance_km: 0.82,
-            contracted_bays: 850,
-            hourly_wholesale_inr: 80,
-            lot_subtotal_inr: Math.round(850 * billableHrs * 80),
-            optimal_corridors: ['SOUTH_EM_BYPASS', 'ESPLANADE'],
-          },
-          {
-            location_id: 'lot-babughat-term',
-            location_name: 'Babughat Riverside Terminal Lot',
-            address: 'Strand Bank Road, Opp Eden Gardens',
-            distance_km: 0.45,
-            contracted_bays: 450,
-            hourly_wholesale_inr: 90,
-            lot_subtotal_inr: Math.round(450 * billableHrs * 90),
-            optimal_corridors: ['HOWRAH', 'VIDYASAGAR_SETU'],
-          },
-          {
-            location_id: 'lot-xavier-annex',
-            location_name: "St. Xavier's Annex Ground",
-            address: 'Park Street / Maidan South',
-            distance_km: 1.65,
-            contracted_bays: 150,
-            hourly_wholesale_inr: 110,
-            lot_subtotal_inr: Math.round(150 * billableHrs * 110),
-            optimal_corridors: ['VIDYASAGAR_SETU', 'SOUTH_EM_BYPASS'],
-          },
-        ],
-      });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Supplier rates and confirmed inventory are not connected.';
+      setQuote(null);
+      setContract(null);
+      setPasses([]);
+      setQuoteMessage(message);
     } finally {
       setLoadingQuote(false);
     }
@@ -272,78 +221,17 @@ export const OrganizerDashboardPage: React.FC = () => {
 
       pushToast({
         title: 'B2B Contract Authorized & Locked',
-        description: `Locked ${quote.contracted_bays} bays across 4 lots. Generated ${assignRes.passes.length} digital passes.`,
+        description: `Locked ${quote.contracted_bays} bays across ${quote.lot_breakdown.length} lots. Generated ${assignRes.passes.length} digital passes.`,
         tone: 'success',
       });
-    } catch {
-      // Offline fallback
-      const mockContractId = `CTR-B2B-${Date.now().toString().slice(-5)}`;
-      const fallbackContract: B2BContract = {
-        contract_id: mockContractId,
-        quote_id: quote.quote_id,
-        event_name: eventName,
-        venue_name: quote.venue_name,
-        venue_id: selectedVenueId,
-        event_date: eventDate,
-        time_window: timeWindow,
-        organizer_id: 'usr-organizer-demo',
-        total_bays: quote.contracted_bays,
-        allocated_bays: 6,
-        status: 'live',
-        payment_mode: 'corporate_escrow',
-        lots: quote.lot_breakdown.map((l) => ({
-          lot_id: l.location_id,
-          lot_name: l.location_name,
-          address: l.address,
-          contracted_bays: l.contracted_bays,
-          status: 'committed',
-        })),
-        created_at: Date.now(),
-      };
-      setContract(fallbackContract);
-
-      // Generate local mock passes
-      const mockPasses: B2BEventPass[] = INITIAL_ATTENDEES_DATA.map((att, i) => {
-        const lot = quote.lot_breakdown[i % quote.lot_breakdown.length];
-        return {
-          pass_id: `PASS-${Date.now().toString().slice(-4)}-${i + 1}`,
-          event_id: mockContractId,
-          ticket_ref: att.ticket_ref,
-          attendee_name: att.attendee_name,
-          attendee_phone: att.attendee_phone,
-          venue_name: quote.venue_name,
-          venue_gate_id: att.venue_gate_id,
-          venue_gate_name:
-            att.venue_gate_id === 'G01'
-              ? 'Gate 1 (Club House)'
-              : att.venue_gate_id === 'G03'
-              ? 'Gate 3 (Babughat End)'
-              : att.venue_gate_id === 'G08'
-              ? 'Gate 8 (Gostho Pal)'
-              : 'Gate 14 (High Court)',
-          assigned_lot_id: lot.location_id,
-          assigned_lot_name: lot.location_name,
-          assigned_lot_address: lot.address,
-          assigned_slot_id: `${lot.location_id.toUpperCase().slice(-5)}-BAY-${(i + 14).toString().padStart(3, '0')}`,
-          ingress_direction: att.ingress_direction,
-          walking_distance_meters: 350 + i * 40,
-          walking_time_minutes: 5,
-          recommended_route:
-            att.ingress_direction === 'HOWRAH'
-              ? 'Brabourne Rd Flyover -> Strand Rd Southbound'
-              : 'Vidyasagar Setu Tollway -> Mayo Rd Mayo Corridor',
-          qr_payload_nonce: `ed25519-mock-nonce-${i + 101}`,
-          ed25519_signature: '7f98a21cd491e840a1b2',
-          status: 'assigned',
-          created_at: Date.now(),
-        };
-      });
-      setPasses(mockPasses);
-
+    } catch (err) {
+      setContract(null);
+      setPasses([]);
       pushToast({
-        title: 'B2B Contract Live (Offline Demo Mode)',
-        description: `Locked ${quote.contracted_bays} bays across 4 lots. Generated ${mockPasses.length} direction-aware passes.`,
-        tone: 'success',
+        title: 'Contract not created',
+        description:
+          err instanceof Error ? err.message : 'Supplier inventory could not be confirmed.',
+        tone: 'error',
       });
     } finally {
       setLockingContract(false);
@@ -462,14 +350,20 @@ export const OrganizerDashboardPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <span className="rounded-md bg-emerald-100 px-2.5 py-0.5 font-mono-tabular text-xs font-bold uppercase text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                Model 1: Aggregator
+                {hubTab === 'concerts'
+                  ? 'Concert Management'
+                  : hubTab === 'b2b_model1'
+                  ? 'Model 1: Aggregator'
+                  : 'Model 2: Pop-Up'}
               </span>
               <p className="font-mono-tabular text-xs font-bold uppercase tracking-[0.16em] text-[#EA580C]">
                 ParkView EventEngine • Kolkata
               </p>
             </div>
             <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight text-[#111318] dark:text-white">
-              B2B Event-Parking Command Hub
+              {hubTab === 'concerts'
+                ? 'Concert Organizer Dashboard'
+                : 'B2B Event-Parking Command Hub'}
             </h1>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
               Aggregated supply, bulk wholesale SLA rates, dynamic buffer timing &amp; direction-aware gate routing.
@@ -477,7 +371,19 @@ export const OrganizerDashboardPage: React.FC = () => {
           </div>
 
           {/* Hub Tab Switcher */}
-          <div className="flex rounded-2xl border border-black/10 bg-white p-1 shadow-2xs dark:border-emerald-500/20 dark:bg-[#111B16]">
+          <div className="flex flex-wrap rounded-2xl border border-black/10 bg-white p-1 shadow-2xs dark:border-emerald-500/20 dark:bg-[#111B16]">
+            <button
+              type="button"
+              onClick={() => setHubTab('concerts')}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                hubTab === 'concerts'
+                  ? 'bg-[#0D9488] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-black dark:text-slate-300'
+              }`}
+            >
+              <CalendarDays className="h-4 w-4" />
+              <span>Concerts &amp; Payments</span>
+            </button>
             <button
               type="button"
               onClick={() => setHubTab('b2b_model1')}
@@ -508,6 +414,8 @@ export const OrganizerDashboardPage: React.FC = () => {
         {/* ========================================================================= */}
         {/* TAB 1: B2B MANAGED MARKETPLACE / AGGREGATOR MODEL (MODEL 1)               */}
         {/* ========================================================================= */}
+        {hubTab === 'concerts' && <OrganizerConcertsPanel />}
+
         {hubTab === 'b2b_model1' && (
           <div className="mt-6 space-y-8">
             {/* Incident Alert Banner */}
@@ -582,11 +490,9 @@ export const OrganizerDashboardPage: React.FC = () => {
                         </option>
                       ))
                     ) : (
-                      <>
-                        <option value="eden-gardens">Eden Gardens (Capacity 68k)</option>
-                        <option value="salt-lake-stadium">Salt Lake Stadium (Capacity 85k)</option>
-                        <option value="milan-mela">Biswa Bangla Mela Prangan (Milan Mela)</option>
-                      </>
+                      <option value={selectedVenueId} disabled>
+                        {venueError || 'Loading venue directory...'}
+                      </option>
                     )}
                   </select>
                 </div>
@@ -597,7 +503,8 @@ export const OrganizerDashboardPage: React.FC = () => {
                   </label>
                   <div className="mt-1.5 grid grid-cols-2 gap-2">
                     <input
-                      type="text"
+                      type="date"
+                      min={new Date().toISOString().slice(0, 10)}
                       value={eventDate}
                       onChange={(e) => setEventDate(e.target.value)}
                       className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900"
@@ -676,7 +583,7 @@ export const OrganizerDashboardPage: React.FC = () => {
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
                 <p className="text-xs text-slate-500">
-                  Platform scans 2.5 km radius around {selectedVenueId === 'eden-gardens' ? 'Eden Gardens' : 'venue'} for vetted partnered decks, turf grounds &amp; commercial garages.
+                  Quotes and bay allocations are paused until supplier rates and available inventory can be confirmed.
                 </p>
                 <button
                   type="button"
@@ -685,10 +592,28 @@ export const OrganizerDashboardPage: React.FC = () => {
                   className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loadingQuote ? 'animate-spin' : ''}`} />
-                  Recalculate Bulk Quote
+                  Check Supplier Pricing
                 </button>
               </div>
             </section>
+
+            {!quote && (
+              <section
+                role="status"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100"
+              >
+                <h3 className="font-display text-base font-bold">
+                  Supplier pricing is not connected
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed">
+                  {quoteMessage ||
+                    'No quote is being shown until parking suppliers provide confirmed rates and inventory.'}
+                </p>
+                <p className="mt-2 text-xs">
+                  Contracting, bay locking, and attendee pass assignment remain unavailable until then.
+                </p>
+              </section>
+            )}
 
             {/* Step 2: Multi-Lot Aggregation Matrix & Consolidated Quote */}
             {quote && (
@@ -772,7 +697,7 @@ export const OrganizerDashboardPage: React.FC = () => {
 
                   <div className="mt-5 space-y-2.5 border-y border-emerald-900/10 py-4 text-xs dark:border-emerald-500/20">
                     <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                      <span>Gross Wholesale Outflow (4 Lots):</span>
+                      <span>Gross Wholesale Outflow ({quote.lot_breakdown.length} Lots):</span>
                       <span className="font-mono-tabular font-bold text-slate-900 dark:text-white">
                         ₹{quote.gross_wholesale_inr.toLocaleString('en-IN')}
                       </span>
@@ -808,7 +733,7 @@ export const OrganizerDashboardPage: React.FC = () => {
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                      Bundled directly into BMS/Paytm Insider ticket checkout for 7.5 hrs of guaranteed parking.
+                      Bundled into ticket checkout for {quote.total_billable_hours} billable hours.
                     </p>
                   </div>
 
@@ -823,13 +748,14 @@ export const OrganizerDashboardPage: React.FC = () => {
                       ? 'Locking Multi-Lot Inventory...'
                       : contract
                       ? 'Contract Active • Locked'
-                      : 'Authorize & Lock 2,100 Bays'}
+                      : `Authorize & Lock ${quote.contracted_bays.toLocaleString('en-IN')} Bays`}
                   </button>
                 </div>
               </section>
             )}
 
             {/* Step 3: Direction-Aware Smart Auto-Assignment & Ingress Grid */}
+            {contract ? (
             <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-[#111B16]">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -837,7 +763,7 @@ export const OrganizerDashboardPage: React.FC = () => {
                     Step 3 • Direction &amp; Gate-Aware Dispatch
                   </span>
                   <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-                    Smart Slot Auto-Assignment &amp; Offline Cryptographic Passes
+                    Smart Slot Auto-Assignment &amp; Gate Passes
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Scores attendees by matching natural incoming arterial corridors (Howrah, Vidyasagar Setu, EM Bypass) to minimize pedestrian walking distance to stadium gates.
@@ -950,6 +876,16 @@ export const OrganizerDashboardPage: React.FC = () => {
                 </table>
               </div>
             </section>
+            ) : (
+              <section className="rounded-3xl border border-slate-200 bg-white p-6 text-sm shadow-sm dark:border-slate-800 dark:bg-[#111B16]">
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Dispatch is paused
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Attendee parking assignments and gate passes will be enabled after a supplier-backed contract is confirmed.
+                </p>
+              </section>
+            )}
           </div>
         )}
 

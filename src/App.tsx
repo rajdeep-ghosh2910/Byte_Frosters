@@ -15,6 +15,7 @@ import { DriverWalletPage } from './pages/driver/DriverWalletPage';
 import { DriverNotificationsPage } from './pages/driver/DriverNotificationsPage';
 import { DriverProfilePage } from './pages/driver/DriverProfilePage';
 import { OrganizerDashboardPage } from './pages/organizer/OrganizerDashboardPage';
+import { OrganizerConcertPaymentPage } from './pages/organizer/OrganizerConcertPaymentPage';
 import { SpaceCapturePage } from './pages/organizer/SpaceCapturePage';
 import { OrganizerEditorMonitorPage } from './pages/organizer/OrganizerEditorMonitorPage';
 import { MallDashboardPage } from './pages/mall/MallDashboardPage';
@@ -26,6 +27,7 @@ import { MonthlyAndAutoCarePage } from './pages/driver/MonthlyAndAutoCarePage';
 import { AutoCareProviderPage } from './pages/autocare/AutoCareProviderPage';
 import { PrivateNetworkAdminPage } from './pages/admin/PrivateNetworkAdminPage';
 import { PublicPassPage } from './pages/PublicPassPage';
+import { EventParkingSearchPage } from './pages/driver/EventParkingSearchPage';
 
 export const App: React.FC = () => {
   const initRealtimeSync = useParkViewStore((s) => s.initRealtimeSync);
@@ -55,6 +57,10 @@ export const App: React.FC = () => {
             element={<LocationDetailPage />}
           />
           <Route
+            path="/driver/event/:locationId/parking"
+            element={<EventParkingSearchPage />}
+          />
+          <Route
             path="/driver/location/:locationId/slots"
             element={<SlotSelectionPage />}
           />
@@ -74,6 +80,10 @@ export const App: React.FC = () => {
 
           {/* Event Organizer Experience */}
           <Route path="/organizer" element={<OrganizerDashboardPage />} />
+          <Route
+            path="/organizer/concerts/:concertId/payment"
+            element={<OrganizerConcertPaymentPage />}
+          />
           <Route path="/organizer/capture" element={<SpaceCapturePage />} />
           <Route
             path="/organizer/monitor"

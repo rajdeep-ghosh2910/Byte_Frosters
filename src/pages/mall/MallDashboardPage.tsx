@@ -380,8 +380,7 @@ export const MallDashboardPage: React.FC = () => {
           </div>
 
           <p className="mt-4 rounded-xl bg-blue-50 p-3 text-xs leading-relaxed text-blue-800">
-            Demonstration feed: predictions are generated from the PyTorch neural network model
-            trained in the repository, detecting slot occupancy in real time.
+            Demonstration feed: the computer-vision pipeline estimates slot occupancy from camera frames.
           </p>
 
           {aiStatus ? (

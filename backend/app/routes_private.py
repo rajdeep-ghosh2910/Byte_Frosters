@@ -80,6 +80,18 @@ async def apply_private_property(
     )
 
 
+@router.patch("/api/private-properties/{property_id}/application")
+async def update_private_property_application(
+    property_id: str,
+    payload: PropertyApplyRequest,
+    user: Dict[str, Any] = Depends(require_roles("PROPERTY_OWNER")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Dict[str, Any]:
+    return await PrivateNetworkService.update_property_application(
+        session, property_id=property_id, payload=payload, applicant=user
+    )
+
+
 @router.get("/api/private-properties/my-properties")
 async def my_private_properties(
     user: Dict[str, Any] = Depends(
@@ -494,15 +506,7 @@ async def get_standard_booking_qr(
             "venuePass": venue_pass,
         }
 
-    # Fallback for client-only demo holds before backend sync
-    qr_payload = f"PARKVIEW:MTICKET:{booking_id}"
-    return {
-        "bookingId": booking_id,
-        "bookingPin": booking_id[-6:].upper(),
-        "bookingCode": f"BMS-PV-{booking_id.replace('PV-', '')}",
-        "qrPayload": qr_payload,
-        "qrImageDataUrl": generate_qr_data_url(qr_payload),
-    }
+    raise HTTPException(status_code=404, detail="A saved booking is required to generate its entry QR.")
 
 
 @router.post("/api/private-parking/bookings/{booking_id}/cancel")
@@ -1125,13 +1129,25 @@ async def create_autocare_booking(
 
 @router.get("/api/autocare/bookings")
 async def list_autocare_bookings(
-    user: Dict[str, Any] = Depends(get_current_user),
+    user: Dict[str, Any] = Depends(
+        require_roles("CUSTOMER", "AUTOCARE_PROVIDER", "OPERATIONS_MANAGER")
+    ),
     session: AsyncSession = Depends(get_db_session),
 ) -> Dict[str, Any]:
     canon = canonical_role(user["role"])
     stmt = select(AutoCareBookingModel).order_by(AutoCareBookingModel.created_at_ms.desc())
     if canon == "CUSTOMER":
         stmt = stmt.where(AutoCareBookingModel.customer_user_id == user["id"])
+    elif canon == "AUTOCARE_PROVIDER":
+        provider = await session.scalar(
+            select(AutoCareProviderModel).where(
+                AutoCareProviderModel.user_id == user["id"],
+                AutoCareProviderModel.active.is_(True),
+            )
+        )
+        if not provider:
+            raise HTTPException(status_code=403, detail="No active AutoCare provider profile is linked to this account")
+        stmt = stmt.where(AutoCareBookingModel.provider_id == provider.id)
     rows = (await session.scalars(stmt)).all()
     return {"bookings": [r.to_dict() for r in rows]}
 

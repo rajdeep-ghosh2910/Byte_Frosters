@@ -651,6 +651,101 @@ class PropertyIncidentModel(Base):
         }
 
 
+class ConcertModel(Base):
+    __tablename__ = "concerts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organizer_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    venue: Mapped[str] = mapped_column(String(200))
+    venue_address: Mapped[str] = mapped_column(String(320))
+    event_date: Mapped[str] = mapped_column(String(32), index=True)
+    start_time: Mapped[str] = mapped_column(String(16))
+    end_time: Mapped[str] = mapped_column(String(16))
+    expected_audience: Mapped[int] = mapped_column(Integer)
+    requested_capacity: Mapped[int] = mapped_column(Integer)
+    confirmed_capacity: Mapped[int] = mapped_column(Integer, default=0)
+    coordination_fee_per_space: Mapped[int] = mapped_column(Integer, default=10)
+    estimated_coordination_fee: Mapped[int] = mapped_column(Integer, default=0)
+    final_coordination_fee: Mapped[int] = mapped_column(Integer, default=0)
+    organiser_payment_status: Mapped[str] = mapped_column(
+        String(24), default="pending"
+    )
+    status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
+    approval_notes: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class ConcertProviderAllocationModel(Base):
+    __tablename__ = "concert_provider_allocations"
+    __table_args__ = (
+        UniqueConstraint("concert_id", "provider_id", name="uq_concert_provider"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    concert_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("concerts.id", ondelete="CASCADE"), index=True
+    )
+    provider_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("private_properties.id"), index=True
+    )
+    confirmed_capacity: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(24), default="confirmed")
+    assigned_by: Mapped[str] = mapped_column(String(64))
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class ConcertCoordinationPaymentModel(Base):
+    __tablename__ = "concert_coordination_payments"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    concert_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("concerts.id", ondelete="CASCADE"), index=True
+    )
+    organizer_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    confirmed_capacity: Mapped[int] = mapped_column(Integer)
+    fee_per_space: Mapped[int] = mapped_column(Integer)
+    coordination_fee_total: Mapped[int] = mapped_column(Integer, default=0)
+    total_amount: Mapped[int] = mapped_column(Integer)
+    payment_method: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    transaction_id: Mapped[Optional[str]] = mapped_column(
+        String(80), unique=True, nullable=True
+    )
+    gateway: Mapped[str] = mapped_column(String(40), default="mock_sandbox")
+    refunded_amount: Mapped[int] = mapped_column(Integer, default=0)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    refund_reason: Mapped[str] = mapped_column(Text, default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class ConcertWorkflowRequestModel(Base):
+    __tablename__ = "concert_workflow_requests"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    concert_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("concerts.id", ondelete="CASCADE"), index=True
+    )
+    organizer_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    request_type: Mapped[str] = mapped_column(String(32))
+    additional_capacity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    review_notes: Mapped[str] = mapped_column(Text, default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class PropertyAuditLogModel(Base):
     __tablename__ = "property_audit_logs"
 

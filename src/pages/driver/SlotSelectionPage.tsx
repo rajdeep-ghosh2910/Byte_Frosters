@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Sparkles, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Lock, Sparkles, Zap } from 'lucide-react';
 import { DriverShell } from '../../components/shared/BottomNav';
 import { SlotMap } from '../../components/shared/SlotMap';
+import { getAuthToken } from '../../lib/api';
+import { readEventBookingContext } from '../../lib/eventBooking';
 import { useParkViewStore } from '../../store/useParkViewStore';
 
 /**
@@ -15,6 +17,8 @@ export const SlotSelectionPage: React.FC = () => {
   const { locationId } = useParams<{ locationId: string }>();
   const [searchParams] = useSearchParams();
   const isTatkal = searchParams.get('mode') === 'tatkal';
+  const eventContext = readEventBookingContext(searchParams);
+  const requestedZoneId = searchParams.get('zoneId');
   const navigate = useNavigate();
 
   const location = useParkViewStore((s) =>
@@ -22,6 +26,7 @@ export const SlotSelectionPage: React.FC = () => {
   );
   const selectedSlotId = useParkViewStore((s) => s.selectedSlotId);
   const selectSlot = useParkViewStore((s) => s.selectSlot);
+  const activeCheckoutLock = useParkViewStore((s) => s.activeCheckoutLock);
   const wsConnected = useParkViewStore((s) => s.wsConnected);
   const startBookingPayment = useParkViewStore((s) => s.startBookingPayment);
   const tickSimulatedLotActivity = useParkViewStore(
@@ -29,14 +34,20 @@ export const SlotSelectionPage: React.FC = () => {
   );
 
   const [activeZoneId, setActiveZoneId] = useState<string>(
-    location?.zones[0]?.id ?? ''
+    requestedZoneId && location?.zones.some((zone) => zone.id === requestedZoneId)
+      ? requestedZoneId
+      : location?.zones[0]?.id ?? ''
   );
 
   useEffect(() => {
     if (location && !location.zones.some((z) => z.id === activeZoneId)) {
-      setActiveZoneId(location.zones[0]?.id ?? '');
+      setActiveZoneId(
+        requestedZoneId && location.zones.some((zone) => zone.id === requestedZoneId)
+          ? requestedZoneId
+          : location.zones[0]?.id ?? ''
+      );
     }
-  }, [location, activeZoneId]);
+  }, [location, activeZoneId, requestedZoneId]);
 
   // Subtle live simulation while viewing the slot map
   useEffect(() => {
@@ -78,10 +89,15 @@ export const SlotSelectionPage: React.FC = () => {
   const activeZone =
     location.zones.find((z) => z.id === activeZoneId) ?? location.zones[0];
   const selectedSlot = activeZone?.slots.find((s) => s.id === selectedSlotId);
+  const lockReady =
+    !getAuthToken() ||
+    (activeCheckoutLock?.locationId === location.id &&
+      activeCheckoutLock.zoneId === activeZone?.id &&
+      activeCheckoutLock.slotId === selectedSlot?.id);
 
   const handleContinue = () => {
-    if (!selectedSlot || !activeZone) return;
-    startBookingPayment(location.id, activeZone.id, selectedSlot.id);
+    if (!selectedSlot || !activeZone || !lockReady) return;
+    startBookingPayment(location.id, activeZone.id, selectedSlot.id, eventContext ?? undefined);
     navigate(
       isTatkal
         ? `/driver/booking/${location.id}?mode=tatkal`
@@ -202,13 +218,18 @@ export const SlotSelectionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleContinue}
+                disabled={!lockReady}
                 className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-sm font-bold shadow-md transition ${
                   isTatkal
-                    ? 'bg-amber-500 text-slate-950 hover:bg-amber-400 font-black'
-                    : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                    ? 'bg-amber-500 text-slate-950 hover:bg-amber-400 font-black disabled:cursor-wait disabled:opacity-60'
+                    : 'bg-emerald-700 text-white hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60'
                 }`}
               >
-                {isTatkal ? (
+                {!lockReady ? (
+                  <>
+                    Securing Bay... <Lock className="h-4 w-4" />
+                  </>
+                ) : isTatkal ? (
                   <>
                     <Zap className="h-4 w-4 fill-slate-950" /> Confirm Tatkal Bay
                   </>

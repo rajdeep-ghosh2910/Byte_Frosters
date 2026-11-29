@@ -98,12 +98,18 @@ export interface ActiveBooking {
   bookingCode?: string; // e.g. "BMS-PV-8421"
   locationId: string;
   locationName: string;
+  eventId?: string;
+  eventName?: string;
+  eventVenue?: string;
+  eventDate?: string;
+  eventTime?: string;
   locationAddress?: string;
   zoneId: string;
   zoneLabel: string;
   slotId: string;
   ratePerHour: number;
   durationHours?: number; // e.g. 2
+  vehicleCategory?: 'two_wheeler' | 'four_wheeler';
   bookingDate?: string; // e.g. "Today, 28 Nov"
   timeSlot?: string; // e.g. "06:00 PM – 08:00 PM"
   vehicleNumber?: string; // e.g. "WB-02-AK-9142"
@@ -121,6 +127,14 @@ export interface ActiveBooking {
   /** Timestamp when driver clicked "Leave and pay" */
   exitedAt?: number;
   finalExtraCharged?: number;
+}
+
+export interface EventBookingContext {
+  id: string;
+  name: string;
+  venue: string;
+  date: string;
+  time: string;
 }
 
 export interface ToastMessage {
@@ -237,4 +251,139 @@ export interface B2BIncidentAlert {
   blocked_corridor?: string;
   rerouted_count?: number;
   alert_message: string;
+}
+
+export type ConcertStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'pending_allocation'
+  | 'awaiting_payment'
+  | 'active'
+  | 'completed'
+  | 'cancelled';
+
+export type ConcertPaymentStatus =
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'refunded'
+  | 'partially_refunded';
+
+export interface ConcertProviderAllocation {
+  id: string;
+  providerId: string;
+  providerName: string;
+  locationId: string | null;
+  address: string;
+  confirmedCapacity: number;
+  status: string;
+}
+
+export interface ConcertCoordinationPayment {
+  id: string;
+  concertId: string;
+  confirmedCapacity: number;
+  coordinationFeePerSpace: number;
+  coordinationFeeTotal: number;
+  totalPayable: number;
+  paymentMethod: 'upi' | 'card' | 'netbanking';
+  status: ConcertPaymentStatus;
+  transactionId: string | null;
+  gateway: string;
+  refundedAmount: number;
+  createdAt: number;
+}
+
+export interface ConcertWorkflowRequest {
+  id: string;
+  concertId: string;
+  type: 'additional_capacity' | 'cancellation';
+  additionalCapacity: number | null;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewNotes: string;
+  createdAt: number;
+}
+
+export interface Concert {
+  id: string;
+  organizerId: string;
+  name: string;
+  description: string;
+  venue: string;
+  venueAddress: string;
+  eventDate: string;
+  startTime: string;
+  endTime: string;
+  expectedAudience: number;
+  requestedCapacity: number;
+  confirmedCapacity: number;
+  coordinationFeePerSpace: number;
+  estimatedCoordinationFee: number;
+  finalCoordinationFee: number;
+  coordinationAmountDue: number;
+  coordinationPaidAmount: number;
+  organiserPaymentStatus: ConcertPaymentStatus;
+  status: ConcertStatus;
+  approvalNotes: string;
+  reviewedBy: string | null;
+  allocations: ConcertProviderAllocation[];
+  latestPayment: ConcertCoordinationPayment | null;
+  requests: ConcertWorkflowRequest[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ConcertBookingAnalytics {
+  concertId: string;
+  requestedCapacity: number;
+  confirmedCapacity: number;
+  totalBookings: number;
+  remainingCapacity: number;
+  utilisationPercentage: number;
+  vehicleBookings: {
+    two_wheeler: number;
+    four_wheeler: number;
+  };
+  dailyBookingTrends: Array<{ date: string; bookings: number }>;
+  providerDistribution: Array<{
+    providerId: string;
+    providerName: string;
+    confirmedCapacity: number;
+    bookingCount: number;
+    settlementStatus: 'paid' | 'pending' | 'not_available';
+  }>;
+  attendeeParkingCollection: number;
+  providerSettlementStatus: {
+    paid: number;
+    pending: number;
+    notAvailable: number;
+  };
+  coordinationFeePaid: number;
+  coordinationPaymentStatus: ConcertPaymentStatus;
+  concertStatus: ConcertStatus;
+  filters: {
+    fromDate: string | null;
+    toDate: string | null;
+    vehicleCategory: 'two_wheeler' | 'four_wheeler' | null;
+    providerId: string | null;
+  };
+}
+
+export interface ConcertInvoice {
+  invoiceNumber: string;
+  transactionId: string | null;
+  concertName: string;
+  venue: string;
+  eventDate: string;
+  organizerId: string;
+  confirmedCapacity: number;
+  coordinationFeePerSpace: number;
+  coordinationFeeTotal: number;
+  totalPaid: number;
+  refundedAmount: number;
+  paymentStatus: ConcertPaymentStatus;
+  paymentMethod: string;
+  issuedAt: number;
+  gateway: string;
 }

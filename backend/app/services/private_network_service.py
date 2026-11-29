@@ -63,7 +63,7 @@ from ..private_schemas import (
     SubscriptionCreateRequest,
     SubscriptionPlanCreateRequest,
 )
-from ..rbac import record_audit_log
+from ..rbac import canonical_role, record_audit_log
 from ..redis_layer import redis_layer
 from .booking_service import BookingService
 
@@ -206,6 +206,93 @@ class PrivateNetworkService:
             "message": "Your property application has been submitted successfully. Our ParkView verification team will review your application.",
             "property": prop.to_dict(),
             "owner": owner.to_dict(),
+        }
+
+    @classmethod
+    async def update_property_application(
+        cls,
+        session: AsyncSession,
+        *,
+        property_id: str,
+        payload: PropertyApplyRequest,
+        applicant: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        if not payload.legal_declaration:
+            raise HTTPException(
+                status_code=400,
+                detail="Legal authority declaration must be accepted before resubmission",
+            )
+
+        prop = await session.get(PrivatePropertyModel, property_id)
+        if not prop:
+            raise HTTPException(status_code=404, detail="Private property not found")
+        if prop.status != "More Information Required":
+            raise HTTPException(
+                status_code=409,
+                detail="This application cannot be edited unless more information was requested",
+            )
+
+        owner = await session.get(PropertyOwnerModel, prop.owner_id)
+        if not owner or (
+            prop.owner_user_id != applicant["id"]
+            and owner.email.lower() != str(applicant.get("identifier", "")).lower()
+        ):
+            raise HTTPException(status_code=403, detail="Access denied to another owner's application")
+
+        owner.user_id = applicant["id"]
+        owner.full_name = payload.full_name.strip()
+        owner.mobile = payload.mobile.strip()
+        owner.email = payload.email.strip().lower()
+        owner.address = payload.owner_address.strip()
+        owner.identity_type = payload.identity_type
+        owner.identity_ref = payload.identity_ref.strip()
+
+        prop.property_name = (
+            payload.property_name.strip()
+            if payload.property_name and payload.property_name.strip()
+            else f"{payload.neighborhood} {payload.property_type}"
+        )
+        prop.full_address = payload.full_address.strip()
+        prop.neighborhood = payload.neighborhood.strip() or "Kolkata"
+        prop.lat = payload.lat
+        prop.lng = payload.lng
+        prop.property_type = payload.property_type
+        prop.approx_area_sqft = payload.approx_area_sqft
+        prop.estimated_capacity = payload.estimated_capacity
+        prop.vehicle_types_json = json.dumps(payload.vehicle_types)
+        prop.facilities_json = json.dumps(payload.facilities)
+        prop.status = "Under Review"
+        prop.verification_notes = None
+        prop.updated_at_ms = _now_ms()
+
+        for document in payload.documents:
+            session.add(
+                PropertyDocumentModel(
+                    id=f"doc-{uuid.uuid4().hex[:8]}",
+                    property_id=prop.id,
+                    doc_type=document.doc_type,
+                    file_name=document.file_name,
+                    mime_type=document.mime_type,
+                    content_data=document.content_data,
+                    uploaded_by=applicant["id"],
+                    created_at_ms=prop.updated_at_ms,
+                )
+            )
+
+        await record_audit_log(
+            session,
+            actor_user_id=applicant["id"],
+            actor_role=applicant["role"],
+            action="PROPERTY_APPLICATION_RESUBMITTED",
+            entity_type="private_property",
+            entity_id=prop.id,
+            details={"documents_added": len(payload.documents)},
+        )
+        await session.commit()
+        await session.refresh(prop)
+        return {
+            "property": prop.to_dict(),
+            "message": "Additional information submitted. Your application is under review.",
         }
 
     @classmethod
@@ -1768,6 +1855,40 @@ class PrivateNetworkService:
         booking = await session.get(AutoCareBookingModel, booking_id)
         if not booking:
             raise HTTPException(status_code=404, detail="AutoCare booking not found")
+
+        actor_role = canonical_role(str(actor.get("role", "")))
+        if actor_role == "CUSTOMER":
+            if booking.customer_user_id != actor["id"]:
+                raise HTTPException(status_code=403, detail="Access denied to another customer's AutoCare booking")
+            if booking.status != "completed" or payload.status != "completed" or payload.rating is None:
+                raise HTTPException(status_code=409, detail="Customers may only rate completed AutoCare bookings")
+            if booking.rating is not None:
+                raise HTTPException(status_code=409, detail="This AutoCare booking has already been rated")
+        elif actor_role == "AUTOCARE_PROVIDER":
+            provider = await session.scalar(
+                select(AutoCareProviderModel).where(
+                    AutoCareProviderModel.user_id == actor["id"],
+                    AutoCareProviderModel.active.is_(True),
+                )
+            )
+            if not provider or booking.provider_id != provider.id:
+                raise HTTPException(status_code=403, detail="This AutoCare booking is not assigned to your provider account")
+            allowed_transitions = {
+                "pending": {"in_progress"},
+                "assigned": {"in_progress"},
+                "in_progress": {"completed"},
+            }
+            if payload.status not in allowed_transitions.get(booking.status, set()):
+                raise HTTPException(status_code=409, detail="Invalid AutoCare job status transition")
+            if payload.provider_id and payload.provider_id != provider.id:
+                raise HTTPException(status_code=403, detail="Providers cannot reassign AutoCare jobs")
+        elif actor_role not in {"OPERATIONS_MANAGER", "SUPER_ADMIN"}:
+            raise HTTPException(status_code=403, detail="This account cannot update AutoCare bookings")
+
+        if payload.provider_id:
+            provider = await session.get(AutoCareProviderModel, payload.provider_id)
+            if not provider or not provider.active:
+                raise HTTPException(status_code=404, detail="Active AutoCare provider not found")
         booking.status = payload.status
         if payload.provider_id:
             booking.provider_id = payload.provider_id

@@ -51,6 +51,8 @@ export const HoldCountdownPage: React.FC = () => {
     bookingPin: string;
     qrImageDataUrl: string;
   } | null>(null);
+  const [entryQrError, setEntryQrError] = useState<string | null>(null);
+  const [qrRetry, setQrRetry] = useState(0);
 
   const bookedLoc = locations.find((l) => l.id === activeBooking?.locationId);
 
@@ -62,24 +64,8 @@ export const HoldCountdownPage: React.FC = () => {
       return;
     }
     let cancelled = false;
-    const fallbackCode =
-      activeBooking.bookingCode ?? `BMS-PV-${activeBooking.id.replace('PV-', '')}`;
-    const fallbackVeh = activeBooking.vehicleNumber ?? 'WB-02-AK-9142';
-    const fallbackOrigin =
-      typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000';
-    const fallbackParams = new URLSearchParams({
-      code: fallbackCode,
-      v: activeBooking.locationName,
-      z: activeBooking.zoneLabel,
-      s: activeBooking.slotId,
-      veh: fallbackVeh,
-      d: activeBooking.bookingDate ?? 'Today, 28 Nov',
-      t: activeBooking.timeSlot ?? '06:00 PM',
-      dur: String(activeBooking.durationHours ?? 2),
-      amt: String(activeBooking.totalAmount ?? activeBooking.minPrepaidAmount),
-      pin: activeBooking.id.slice(-6).toUpperCase(),
-    });
-    const fallbackPayload = `${fallbackOrigin}/pass/${activeBooking.id}?${fallbackParams.toString()}`;
+    setEntryQr(null);
+    setEntryQrError(null);
 
     void privateNetworkApi
       .getStandardBookingQr(activeBooking.id)
@@ -92,19 +78,16 @@ export const HoldCountdownPage: React.FC = () => {
           });
         }
       })
-      .catch(() => {
-        void privateNetworkApi
-          .getQrGenerate(fallbackPayload)
-          .then((gen) => {
-            if (!cancelled) {
-              setEntryQr({
-                qrPayload: gen.payload,
-                bookingPin: activeBooking.id.slice(-6).toUpperCase(),
-                qrImageDataUrl: gen.qrImageDataUrl,
-              });
-            }
-          })
-          .catch(() => {});
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const message =
+          err instanceof Error ? err.message : 'The saved booking QR could not be loaded.';
+        setEntryQrError(message);
+        pushToast({
+          title: 'Parking QR unavailable',
+          description: message,
+          tone: 'error',
+        });
       });
     return () => {
       cancelled = true;
@@ -116,6 +99,8 @@ export const HoldCountdownPage: React.FC = () => {
     activeBooking?.locationId,
     activeBooking?.slotId,
     activeBooking?.vehicleNumber,
+    pushToast,
+    qrRetry,
   ]);
 
   if (!activeBooking) {
@@ -247,6 +232,19 @@ export const HoldCountdownPage: React.FC = () => {
                   <MapPin className="h-3.5 w-3.5 text-teal-400 shrink-0" />
                   {bookedLoc?.address ?? activeBooking.zoneLabel}
                 </p>
+                {activeBooking.eventName && (
+                  <div className="mt-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      Event
+                    </p>
+                    <p className="mt-0.5 text-xs font-bold text-white">
+                      {activeBooking.eventName}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-300">
+                      {activeBooking.eventVenue} · {activeBooking.eventDate} · {activeBooking.eventTime}
+                    </p>
+                  </div>
+                )}
 
                 {/* Big Bay Spotlight Badge */}
                 <div className="mt-5 rounded-2xl bg-gradient-to-r from-[#0D9488] to-[#0F766E] p-4 text-white shadow-inner flex items-center justify-between">
@@ -340,14 +338,30 @@ export const HoldCountdownPage: React.FC = () => {
                         </span>
                       </>
                     ) : (
-                      <div className="relative h-full w-full bg-[radial-gradient(#111318_2px,transparent_2px)] [background-size:12px_12px] flex items-center justify-center">
-                        <div className="absolute inset-2 border-4 border-[#111318] rounded-lg pointer-events-none" />
-                        <div className="h-8 w-8 rounded-lg bg-[#0D9488] flex items-center justify-center text-white font-black text-xs shadow-md">
-                          PV
-                        </div>
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-lg bg-slate-100 px-3 text-center">
+                        {entryQrError ? (
+                          <>
+                            <AlertTriangle className="h-6 w-6 text-rose-600" />
+                            <span className="text-[10px] font-semibold text-rose-700">Verified QR unavailable</span>
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="h-5 w-5 animate-spin text-[#0D9488]" />
+                            <span className="text-[10px] font-semibold text-slate-600">Loading verified QR</span>
+                          </>
+                        )}
                       </div>
                     )}
                   </button>
+                  {entryQrError && (
+                    <button
+                      type="button"
+                      onClick={() => setQrRetry((attempt) => attempt + 1)}
+                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 hover:underline"
+                    >
+                      <RefreshCw className="h-3 w-3" /> Retry QR
+                    </button>
+                  )}
                   {entryQr?.qrImageDataUrl && (
                     <p className="mt-2 text-[11px] font-semibold text-[#0D9488]">
                       Click QR to expand full screen

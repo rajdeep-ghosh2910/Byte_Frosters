@@ -16,13 +16,7 @@ except ImportError:  # pragma: no cover - graceful fallback if pip install not y
 def generate_qr_png_bytes(payload: str, box_size: int = 8) -> bytes:
     """Generate a crisp scannable PNG QR code for booking & gate entry verification."""
     if qrcode is None:
-        # Fallback stamped pass PNG so backend boots cleanly even before pip install qrcode
-        canvas = np.full((240, 240, 3), 255, dtype=np.uint8)
-        cv2.rectangle(canvas, (10, 10), (230, 230), (6, 95, 70), 3)
-        cv2.putText(canvas, "PARKVIEW PASS", (26, 95), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (6, 95, 70), 2)
-        cv2.putText(canvas, payload[:18], (22, 135), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (15, 23, 42), 1)
-        ok, buf = cv2.imencode(".png", canvas)
-        return buf.tobytes() if ok else b""
+        raise RuntimeError("The qrcode package is required to generate scannable passes.")
 
     qr = qrcode.QRCode(
         version=None,

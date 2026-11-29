@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -41,6 +41,7 @@ const APPLICATION_LIFECYCLE = [
   'Submitted',
   'Under Review',
   'Inspection Scheduled',
+  'More Information Required',
   'Approved',
   'Agreement Pending',
   'Active',
@@ -48,6 +49,7 @@ const APPLICATION_LIFECYCLE = [
 
 export const PartnerApplyPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const pushToast = useParkViewStore((s) => s.pushToast);
   const currentRole = useParkViewStore((s) => s.role);
   const setSession = useParkViewStore((s) => s.setSession);
@@ -98,6 +100,92 @@ export const PartnerApplyPage: React.FC = () => {
   const [submittedProp, setSubmittedProp] = useState<PrivatePropertyItem | null>(null);
   const [submittedMsg, setSubmittedMsg] = useState('');
   const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
+  const [existingDocuments, setExistingDocuments] = useState<
+    Array<{ fileName: string; docType: string }>
+  >([]);
+  const [loadingApplication, setLoadingApplication] = useState(false);
+
+  const populateApplicationForm = (detail: Record<string, unknown>) => {
+    const property = detail.property as PrivatePropertyItem | undefined;
+    if (!property) {
+      throw new Error('Application details were not returned by the server.');
+    }
+    const owner = detail.owner as
+      | {
+          fullName?: string;
+          mobile?: string;
+          email?: string;
+          address?: string;
+          identityType?: string;
+          identityRef?: string;
+        }
+      | null;
+    const propertyTypeValue = PROPERTY_TYPES.find(
+      (value) => value === property.propertyType
+    );
+    setFullName(owner?.fullName ?? '');
+    setMobile(owner?.mobile ?? '');
+    setEmail(owner?.email ?? '');
+    setOwnerAddress(owner?.address ?? '');
+    setIdentityType(owner?.identityType ?? 'Aadhaar / PAN');
+    setIdentityRef(owner?.identityRef ?? '');
+    setPropertyName(property.propertyName);
+    setFullAddress(property.fullAddress);
+    setNeighborhood(property.neighborhood);
+    setLat(property.lat);
+    setLng(property.lng);
+    setPropertyType(propertyTypeValue ?? 'Other');
+    setApproxAreaSqft(property.approxAreaSqft);
+    setEstimatedCapacity(property.estimatedCapacity);
+    setVehicleTypes(property.vehicleTypes);
+    setFacilities(property.facilities);
+    setLegalDeclaration(true);
+    setDocuments([]);
+    setExistingDocuments(
+      Array.isArray(detail.documents)
+        ? (detail.documents as Array<{ fileName: string; docType: string }>).map(
+            (document) => ({
+              fileName: document.fileName,
+              docType: document.docType,
+            })
+          )
+        : []
+    );
+    setEditingPropertyId(property.id);
+    setSubmittedProp(property);
+    setSubmittedMsg(
+      property.verificationNotes ??
+        'ParkView requested additional information before continuing its review.'
+    );
+  };
+
+  useEffect(() => {
+    const propertyId = searchParams.get('propertyId');
+    if (!propertyId || !getAuthToken()) return;
+    let active = true;
+    setLoadingApplication(true);
+    void privateNetworkApi
+      .getPropertyDetail(propertyId)
+      .then((detail) => {
+        if (active) populateApplicationForm(detail);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        pushToast({
+          title: 'Could not load application',
+          description:
+            err instanceof Error ? err.message : 'Please sign in and try again.',
+          tone: 'error',
+        });
+      })
+      .finally(() => {
+        if (active) setLoadingApplication(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pushToast, searchParams]);
 
   const handleFillDemoApplication = () => {
     setFullName('Debashis Ghosh');
@@ -150,11 +238,44 @@ export const PartnerApplyPage: React.FC = () => {
       const detail = await privateNetworkApi.getPropertyDetail(submittedProp.id);
       if (detail?.property) {
         setSubmittedProp(detail.property as PrivatePropertyItem);
+        const property = detail.property as PrivatePropertyItem;
+        setSubmittedMsg(
+          property.verificationNotes ?? 'Your application status is up to date.'
+        );
+        setExistingDocuments(
+          Array.isArray(detail.documents)
+            ? (detail.documents as Array<{ fileName: string; docType: string }>).map(
+                (document) => ({
+                  fileName: document.fileName,
+                  docType: document.docType,
+                })
+              )
+            : []
+        );
       }
-    } catch {
+    } catch (err) {
       pushToast({
-        title: 'Sign in as Partner or Admin to poll live status',
-        tone: 'info',
+        title: 'Could not refresh application status',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        tone: 'error',
+      });
+    } finally {
+      setRefreshingStatus(false);
+    }
+  };
+
+  const handleProvideRequestedInformation = async () => {
+    if (!submittedProp) return;
+    setRefreshingStatus(true);
+    try {
+      const detail = await privateNetworkApi.getPropertyDetail(submittedProp.id);
+      populateApplicationForm(detail);
+      setSubmittedProp(null);
+    } catch (err) {
+      pushToast({
+        title: 'Could not open application for updates',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        tone: 'error',
       });
     } finally {
       setRefreshingStatus(false);
@@ -232,7 +353,7 @@ export const PartnerApplyPage: React.FC = () => {
         );
       }
 
-      const res = await privateNetworkApi.applyProperty({
+      const payload = {
         full_name: fullName,
         mobile,
         email,
@@ -251,10 +372,22 @@ export const PartnerApplyPage: React.FC = () => {
         facilities,
         documents,
         legal_declaration: legalDeclaration,
-      });
+      };
+      const res = editingPropertyId
+        ? await privateNetworkApi.updatePropertyApplication(
+            editingPropertyId,
+            payload
+          )
+        : await privateNetworkApi.applyProperty(payload);
       setSubmittedProp(res.property);
       setSubmittedMsg(res.message);
-      pushToast({ title: 'Application submitted', tone: 'success' });
+      setEditingPropertyId(null);
+      setDocuments([]);
+      setExistingDocuments([]);
+      pushToast({
+        title: editingPropertyId ? 'Additional information submitted' : 'Application submitted',
+        tone: 'success',
+      });
     } catch (err) {
       pushToast({
         title: 'Submission failed',
@@ -283,13 +416,19 @@ export const PartnerApplyPage: React.FC = () => {
           <ThemeToggle />
         </header>
 
-        {submittedProp ? (
+        {loadingApplication ? (
+          <div className="clay-card mt-8 p-8 text-center text-sm text-slate-600 dark:text-slate-300">
+            Loading your application...
+          </div>
+        ) : submittedProp ? (
           <div className="clay-card mt-8 p-8 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
               <CheckCircle2 className="h-9 w-9" />
             </div>
             <h1 className="mt-4 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-              Application Received
+              {submittedProp.status === 'More Information Required'
+                ? 'Additional Information Requested'
+                : 'Application Status'}
             </h1>
             <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
               {submittedMsg}
@@ -325,6 +464,13 @@ export const PartnerApplyPage: React.FC = () => {
                   </span>
                 ))}
               </div>
+              {submittedProp.status === 'More Information Required' &&
+                submittedProp.verificationNotes && (
+                  <p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-xs text-amber-950">
+                    <strong>Requested by ParkView:</strong>{' '}
+                    {submittedProp.verificationNotes}
+                  </p>
+                )}
               <div className="mt-4 rounded-xl border border-emerald-200/70 bg-white/80 p-3 dark:border-emerald-500/20 dark:bg-[#0B120E]">
                 <p className="font-bold text-slate-800 dark:text-slate-100">
                   Procedure Further (How Your Space Goes Live):
@@ -337,17 +483,16 @@ export const PartnerApplyPage: React.FC = () => {
               </div>
             </div>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={() =>
-                  navigate(
-                    `/admin/private-network?propertyId=${encodeURIComponent(submittedProp.id)}&tab=applications`
-                  )
-                }
-                className="rounded-2xl bg-emerald-700 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-emerald-800"
-              >
-                Proceed to Admin Review &amp; Fast Approve →
-              </button>
+              {submittedProp.status === 'More Information Required' && (
+                <button
+                  type="button"
+                  onClick={() => void handleProvideRequestedInformation()}
+                  disabled={refreshingStatus}
+                  className="rounded-2xl bg-emerald-700 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {refreshingStatus ? 'Loading...' : 'Provide Requested Information'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => navigate('/partner/dashboard')}
@@ -665,6 +810,11 @@ export const PartnerApplyPage: React.FC = () => {
                     ))}
                   </div>
                 )}
+                {existingDocuments.length > 0 && (
+                  <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">
+                    Previously submitted: {existingDocuments.map((document) => document.fileName).join(', ')}
+                  </p>
+                )}
 
                 <label className="mt-5 flex items-start gap-3 rounded-2xl border border-emerald-300 bg-emerald-50/70 p-4 text-xs leading-relaxed text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-100">
                   <input
@@ -684,7 +834,11 @@ export const PartnerApplyPage: React.FC = () => {
                   className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800 disabled:opacity-60"
                 >
                   <ShieldCheck className="h-4 w-4" />
-                  {submitting ? 'Submitting Application...' : 'Submit Partner Application'}
+                  {submitting
+                    ? 'Submitting Application...'
+                    : editingPropertyId
+                    ? 'Resubmit Application for Review'
+                    : 'Submit Partner Application'}
                 </button>
               </section>
             </form>

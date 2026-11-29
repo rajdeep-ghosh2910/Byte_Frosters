@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
@@ -20,6 +21,11 @@ def _login(client: TestClient, role: str, identifier: str) -> str:
     )
     assert resp.status_code == 200, resp.text
     return resp.json()["access_token"]
+
+
+def test_qr_requires_a_saved_booking(client: TestClient) -> None:
+    response = client.get("/api/v1/bookings/PV-NOT-SAVED/qr")
+    assert response.status_code == 404
 
 
 def test_private_parking_network_end_to_end(client: TestClient) -> None:
@@ -76,6 +82,56 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
     prop_id = prop["id"]
     assert prop["status"] == "Submitted"
     assert prop["propertyCode"] is None
+
+    info_request = client.patch(
+        f"/api/private-properties/{prop_id}/status",
+        headers={"Authorization": f"Bearer {ops_token}"},
+        json={
+            "status": "More Information Required",
+            "verification_notes": "Please attach an updated ownership document.",
+        },
+    )
+    assert info_request.status_code == 200
+    assert info_request.json()["property"]["status"] == "More Information Required"
+
+    resubmission = client.patch(
+        f"/api/private-properties/{prop_id}/application",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={
+            "full_name": "Debashis Ghosh",
+            "mobile": "+91 98311 22001",
+            "email": "partner@parkview.in",
+            "owner_address": "18 Hindustan Park, Kolkata 700029",
+            "identity_type": "Aadhaar",
+            "identity_ref": "XXXX-XXXX-4419",
+            "property_name": "Hindustan Park Courtyard",
+            "full_address": "18 Hindustan Park, Gariahat, Kolkata 700029",
+            "neighborhood": "Gariahat",
+            "lat": 22.5194,
+            "lng": 88.3629,
+            "property_type": "Private garage",
+            "approx_area_sqft": 1800,
+            "estimated_capacity": 6,
+            "vehicle_types": ["Two-wheelers", "Cars", "SUVs"],
+            "facilities": {"covered": True, "gated": True},
+            "documents": [
+                {
+                    "doc_type": "ownership_proof",
+                    "file_name": "updated-deed.pdf",
+                    "mime_type": "application/pdf",
+                    "content_data": "data:application/pdf;base64,JVBERi0=",
+                }
+            ],
+            "legal_declaration": True,
+        },
+    )
+    assert resubmission.status_code == 200, resubmission.text
+    assert resubmission.json()["property"]["status"] == "Under Review"
+    detail_after_resubmission = client.get(
+        f"/api/private-properties/{prop_id}",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert len(detail_after_resubmission.json()["documents"]) == 2
 
     # 2. Ops records inspection -> sets verified_capacity and approves with PV-KOL-XXX code
     insp_resp = client.post(
@@ -375,19 +431,54 @@ def test_private_parking_network_end_to_end(client: TestClient) -> None:
             "service_id": ac_services[0]["id"],
             "property_id": prop_id,
             "vehicle_reg": "WB02AN4821",
-            "scheduled_date": "2026-11-29",
+            "scheduled_date": (date.today() + timedelta(days=1)).isoformat(),
         },
     )
     assert ac_book.status_code == 200
     ac_id = ac_book.json()["booking"]["id"]
 
+    invalid_ac_date = client.post(
+        "/api/autocare/bookings",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={
+            "service_id": ac_services[0]["id"],
+            "property_id": prop_id,
+            "vehicle_reg": "WB02AN4821",
+            "scheduled_date": "2020-01-01",
+        },
+    )
+    assert invalid_ac_date.status_code == 422
+
+    provider_jobs = client.get(
+        "/api/autocare/bookings",
+        headers={"Authorization": f"Bearer {autocare_token}"},
+    )
+    assert provider_jobs.status_code == 200
+    assert any(job["id"] == ac_id for job in provider_jobs.json()["bookings"])
+
+    ac_start = client.patch(
+        f"/api/autocare/bookings/{ac_id}/status",
+        headers={"Authorization": f"Bearer {autocare_token}"},
+        json={"status": "in_progress"},
+    )
+    assert ac_start.status_code == 200, ac_start.text
+    assert ac_start.json()["booking"]["status"] == "in_progress"
+
     ac_upd = client.patch(
         f"/api/autocare/bookings/{ac_id}/status",
         headers={"Authorization": f"Bearer {autocare_token}"},
-        json={"status": "completed", "rating": 5, "feedback": "Sparkling clean!"},
+        json={"status": "completed"},
     )
     assert ac_upd.status_code == 200
     assert ac_upd.json()["booking"]["status"] == "completed"
+
+    ac_rating = client.patch(
+        f"/api/autocare/bookings/{ac_id}/status",
+        headers={"Authorization": f"Bearer {cust_token}"},
+        json={"status": "completed", "rating": 5, "feedback": "Sparkling clean!"},
+    )
+    assert ac_rating.status_code == 200
+    assert ac_rating.json()["booking"]["rating"] == 5
 
     # 9. Occupancy settlement calculation + Finance Manager approval & payout gate
     month_str = time.strftime("%Y-%m", time.gmtime())

@@ -37,6 +37,7 @@ import {
   privateNetworkApi,
 } from '../../lib/privateApi';
 import { useParkViewStore } from '../../store/useParkViewStore';
+import { ConcertOperationsPanel } from './ConcertOperationsPanel';
 
 type AdminSection =
   | 'overview'
@@ -52,7 +53,8 @@ type AdminSection =
   | 'expenses'
   | 'contracts'
   | 'incidents'
-  | 'reports';
+  | 'reports'
+  | 'concerts';
 
 const SIDEBAR_SECTIONS: Array<{
   id: AdminSection;
@@ -73,6 +75,7 @@ const SIDEBAR_SECTIONS: Array<{
   { id: 'contracts', label: 'Contracts', icon: FileCheck2 },
   { id: 'incidents', label: 'Incidents & Complaints', icon: AlertTriangle },
   { id: 'reports', label: 'Analytics & Reports', icon: BarChart3 },
+  { id: 'concerts', label: 'Concert Operations', icon: CalendarCheck },
 ];
 
 const ADMIN_SHELL_NAV = [
@@ -463,6 +466,10 @@ export const PrivateNetworkAdminPage: React.FC = () => {
 
           {/* Main Section Canvas */}
           <div className="space-y-5 lg:col-span-9">
+            {section === 'concerts' && (
+              <ConcertOperationsPanel role={currentRole} />
+            )}
+
             {/* OVERVIEW */}
             {section === 'overview' && (
               <>

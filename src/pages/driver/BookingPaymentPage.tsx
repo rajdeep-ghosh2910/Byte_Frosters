@@ -63,7 +63,12 @@ export const BookingPaymentPage: React.FC = () => {
   const [selectedSlotTime, setSelectedSlotTime] = useState('06:00 PM');
   const [durationHours, setDurationHours] = useState(2);
   const [vehicleNumber, setVehicleNumber] = useState('WB-02-AK-9142');
-  const [vehicleType, setVehicleType] = useState<'car' | 'suv' | 'ev'>('car');
+  const [vehicleCategory, setVehicleCategory] = useState<
+    'two_wheeler' | 'four_wheeler'
+  >('four_wheeler');
+  const [vehicleType, setVehicleType] = useState<
+    'car' | 'suv' | 'ev' | 'scooter' | 'motorcycle'
+  >('car');
 
   // Payment & Authorisation state
   const [method, setMethod] = useState<'upi' | 'card' | 'wallet'>('upi');
@@ -183,6 +188,7 @@ export const BookingPaymentPage: React.FC = () => {
           : `${selectedSlotTime} – ${durationHours} hrs`,
         durationHours,
         vehicleNumber: vehicleNumber.toUpperCase().trim(),
+        vehicleCategory,
         totalAmount,
         paymentAuthId,
       });
@@ -234,6 +240,20 @@ export const BookingPaymentPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {activeBooking.eventName && (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+            <p className="text-[10px] font-black uppercase tracking-wider text-amber-800">
+              Parking for your event
+            </p>
+            <p className="mt-1 text-sm font-bold text-slate-900">
+              {activeBooking.eventName}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-700">
+              {activeBooking.eventVenue} · {activeBooking.eventDate} · {activeBooking.eventTime}
+            </p>
+          </div>
+        )}
 
         {/* Tatkal vs Advance Switcher Bar */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white p-2 shadow-xs">
@@ -466,7 +486,7 @@ export const BookingPaymentPage: React.FC = () => {
             <div className="spatial-layer rounded-3xl p-5">
               <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#717889]">
                 <Car className="h-4 w-4 text-[#0D9488]" />
-                4. Vehicle Plate Number
+                4. Vehicle Details
               </label>
               <div className="mt-3 flex flex-wrap gap-2.5">
                 <input
@@ -478,7 +498,29 @@ export const BookingPaymentPage: React.FC = () => {
                 />
               </div>
               <div className="mt-3 flex gap-2">
-                {(['car', 'suv', 'ev'] as const).map((t) => (
+                {(['two_wheeler', 'four_wheeler'] as const).map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    onClick={() => {
+                      setVehicleCategory(category);
+                      setVehicleType(category === 'two_wheeler' ? 'motorcycle' : 'car');
+                    }}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      vehicleCategory === category
+                        ? 'bg-[#0D9488] text-white'
+                        : 'bg-[#F6F5F1] text-[#717889] hover:bg-slate-200'
+                    }`}
+                  >
+                    {category === 'two_wheeler' ? 'Two-wheeler' : 'Four-wheeler'}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-2">
+                {(vehicleCategory === 'two_wheeler'
+                  ? (['scooter', 'motorcycle'] as const)
+                  : (['car', 'suv', 'ev'] as const)
+                ).map((t) => (
                   <button
                     key={t}
                     type="button"
@@ -489,7 +531,15 @@ export const BookingPaymentPage: React.FC = () => {
                         : 'bg-[#F6F5F1] text-[#717889] hover:bg-slate-200'
                     }`}
                   >
-                    {t === 'ev' ? '⚡ EV Car' : t === 'suv' ? '🚙 SUV' : '🚗 Sedan/Hatch'}
+                    {t === 'ev'
+                      ? '⚡ EV Car'
+                      : t === 'suv'
+                      ? '🚙 SUV'
+                      : t === 'scooter'
+                      ? '🛵 Scooter'
+                      : t === 'motorcycle'
+                      ? '🏍 Motorcycle'
+                      : '🚗 Sedan/Hatch'}
                   </button>
                 ))}
               </div>

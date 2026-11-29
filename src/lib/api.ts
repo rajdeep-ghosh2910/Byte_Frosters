@@ -5,6 +5,11 @@ import {
   B2BIncidentAlert,
   B2BQuoteResponse,
   B2BVenue,
+  Concert,
+  ConcertBookingAnalytics,
+  ConcertCoordinationPayment,
+  ConcertInvoice,
+  ConcertWorkflowRequest,
   ParkingLocation,
   ParkingZoneFloor,
   UserRole,
@@ -247,8 +252,14 @@ export const parkViewApi = {
     time_slot?: string;
     duration_hours?: number;
     vehicle_number?: string;
+    vehicle_category?: 'two_wheeler' | 'four_wheeler';
     total_amount?: number;
     payment_auth_id?: string;
+    event_id?: string;
+    event_name?: string;
+    event_venue?: string;
+    event_date?: string;
+    event_time?: string;
   }) =>
     apiFetch<{ booking: ActiveBooking & { lockId?: string }; lock: SlotLockRecord }>(
       '/api/v1/bookings',
@@ -489,4 +500,160 @@ export const b2bEventsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+};
+
+export const concertOrganizerApi = {
+  list: () => apiFetch<{ concerts: Concert[] }>('/api/v1/organizer/concerts'),
+  get: (concertId: string) =>
+    apiFetch<{ concert: Concert }>(`/api/v1/organizer/concerts/${concertId}`),
+  create: (payload: {
+    name: string;
+    description: string;
+    venue: string;
+    venue_address: string;
+    event_date: string;
+    start_time: string;
+    end_time: string;
+    expected_audience: number;
+    requested_capacity: number;
+  }) =>
+    apiFetch<{ concert: Concert }>('/api/v1/organizer/concerts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  update: (
+    concertId: string,
+    payload: Partial<{
+      name: string;
+      description: string;
+      venue: string;
+      venue_address: string;
+      event_date: string;
+      start_time: string;
+      end_time: string;
+      expected_audience: number;
+      requested_capacity: number;
+    }>
+  ) =>
+    apiFetch<{ concert: Concert }>(`/api/v1/organizer/concerts/${concertId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  submitForApproval: (concertId: string) =>
+    apiFetch<{ concert: Concert }>(
+      `/api/v1/organizer/concerts/${concertId}/submit`,
+      { method: 'POST' }
+    ),
+  analytics: (
+    concertId: string,
+    filters: {
+      fromDate?: string;
+      toDate?: string;
+      vehicleCategory?: 'two_wheeler' | 'four_wheeler';
+      providerId?: string;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.fromDate) params.set('from_date', filters.fromDate);
+    if (filters.toDate) params.set('to_date', filters.toDate);
+    if (filters.vehicleCategory) {
+      params.set('vehicle_category', filters.vehicleCategory);
+    }
+    if (filters.providerId) params.set('provider_id', filters.providerId);
+    const query = params.toString();
+    return apiFetch<ConcertBookingAnalytics>(
+      `/api/v1/organizer/concerts/${concertId}/analytics${query ? `?${query}` : ''}`
+    );
+  },
+  initiatePayment: (
+    concertId: string,
+    payment_method: 'upi' | 'card' | 'netbanking'
+  ) =>
+    apiFetch<{
+      payment: ConcertCoordinationPayment;
+      concert: Concert;
+      sandbox: boolean;
+    }>(`/api/v1/organizer/concerts/${concertId}/payments`, {
+      method: 'POST',
+      body: JSON.stringify({ payment_method }),
+    }),
+  payments: (concertId: string) =>
+    apiFetch<{ payments: ConcertCoordinationPayment[] }>(
+      `/api/v1/organizer/concerts/${concertId}/payments`
+    ),
+  invoice: (concertId: string) =>
+    apiFetch<ConcertInvoice>(
+      `/api/v1/organizer/concerts/${concertId}/invoice`
+    ),
+  requestAdditionalCapacity: (
+    concertId: string,
+    additional_capacity: number,
+    reason: string
+  ) =>
+    apiFetch<{ request: ConcertWorkflowRequest }>(
+      `/api/v1/organizer/concerts/${concertId}/requests/additional-capacity`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ additional_capacity, reason }),
+      }
+    ),
+  requestCancellation: (concertId: string, reason: string) =>
+    apiFetch<{ request: ConcertWorkflowRequest }>(
+      `/api/v1/organizer/concerts/${concertId}/requests/cancellation`,
+      { method: 'POST', body: JSON.stringify({ reason }) }
+    ),
+  reviewApproval: (
+    concertId: string,
+    approved: boolean,
+    notes: string
+  ) =>
+    apiFetch<{ concert: Concert }>(
+      `/api/v1/organizer/concerts/admin/${concertId}/approval`,
+      { method: 'POST', body: JSON.stringify({ approved, notes }) }
+    ),
+  updateProviderAllocation: (
+    concertId: string,
+    allocations: Array<{ provider_id: string; confirmed_capacity: number }>
+  ) =>
+    apiFetch<{ concert: Concert }>(
+      `/api/v1/organizer/concerts/admin/${concertId}/allocations`,
+      { method: 'PUT', body: JSON.stringify({ allocations }) }
+    ),
+  requestQueue: () =>
+    apiFetch<{
+      concerts: Concert[];
+      requests: ConcertWorkflowRequest[];
+    }>('/api/v1/organizer/concerts/admin/queue'),
+  adminConcerts: () =>
+    apiFetch<{ concerts: Concert[] }>(
+      '/api/v1/organizer/concerts/admin/concerts'
+    ),
+  allocatableProviders: () =>
+    apiFetch<{
+      providers: Array<{
+        id: string;
+        name: string;
+        address: string;
+        locationId: string;
+        verifiedCapacity: number;
+      }>;
+    }>('/api/v1/organizer/concerts/admin/providers'),
+  reviewRequest: (requestId: string, approved: boolean, notes: string) =>
+    apiFetch<{
+      request: ConcertWorkflowRequest;
+      concert: Concert;
+    }>(`/api/v1/organizer/concerts/admin/requests/${requestId}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ approved, notes }),
+    }),
+  refund: (concertId: string, amount: number, reason: string) =>
+    apiFetch<{ payment: ConcertCoordinationPayment }>(
+      `/api/v1/organizer/concerts/admin/${concertId}/refund`,
+      { method: 'POST', body: JSON.stringify({ amount, reason }) }
+    ),
+  completeConcert: (concertId: string) =>
+    apiFetch<{ concert: Concert }>(
+      `/api/v1/organizer/concerts/admin/${concertId}/complete`,
+      { method: 'POST' }
+    ),
 };

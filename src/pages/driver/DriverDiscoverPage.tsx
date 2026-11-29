@@ -180,6 +180,22 @@ export const DriverDiscoverPage: React.FC = () => {
   // Nearest match according to Uber H3 algorithm
   const nearestH3Match: UberH3Match | null = filteredH3Matches[0] ?? null;
   const nearestLocation = nearestH3Match?.location ?? null;
+  const openParkingBooking = (
+    locationId: string,
+    mode?: 'tatkal'
+  ) => {
+    const target = locations.find((location) => location.id === locationId);
+    if (!target) return;
+    if (target.category === 'event') {
+      navigate(
+        `/driver/event/${target.id}/parking${mode ? `?mode=${mode}` : ''}`
+      );
+      return;
+    }
+    navigate(
+      `/driver/location/${target.id}/slots${mode ? `?mode=${mode}` : ''}`
+    );
+  };
 
   // Filtered raw locations for GoogleParkingMap
   const locationsForMap = useMemo(() => {
@@ -424,7 +440,7 @@ export const DriverDiscoverPage: React.FC = () => {
               nearestLocationId={nearestLocation?.id ?? null}
               onSelectLocation={(id) => setFocusedPinId(id)}
               onViewLocation={(id) => navigate(`/driver/location/${id}`)}
-              onInstantTatkalBook={(id) => navigate(`/driver/location/${id}/slots?mode=tatkal`)}
+              onInstantTatkalBook={(id) => openParkingBooking(id, 'tatkal')}
               onSimulateNearGps={handleSimulateNearGps}
               onRequestGps={() => requestExactGps(false)}
               onDestinationPicked={({ name, coords }) => {
@@ -482,7 +498,7 @@ export const DriverDiscoverPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate(`/driver/location/${nearestLocation.id}/slots?mode=tatkal`)
+                      openParkingBooking(nearestLocation.id, 'tatkal')
                     }
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-amber-500 px-4 py-3 text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-400"
                   >
@@ -492,7 +508,7 @@ export const DriverDiscoverPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate(`/driver/location/${nearestLocation.id}/slots`)
+                      openParkingBooking(nearestLocation.id)
                     }
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-emerald-700 px-4 py-3 text-xs font-bold text-white transition hover:bg-emerald-800"
                   >
@@ -685,7 +701,7 @@ export const DriverDiscoverPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() =>
-                            navigate(`/driver/location/${loc.id}/slots?mode=tatkal`)
+                            openParkingBooking(loc.id, 'tatkal')
                           }
                           title={match.isTatkalEligible ? 'Instant Tatkal Booking (Within 1km)' : 'Tatkal Booking'}
                           className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-black transition ${
@@ -701,10 +717,10 @@ export const DriverDiscoverPage: React.FC = () => {
                         {/* Advance Booking Button */}
                         <button
                           type="button"
-                          onClick={() => navigate(`/driver/location/${loc.id}/slots`)}
+                          onClick={() => openParkingBooking(loc.id)}
                           className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-800"
                         >
-                          <span>Advance</span>
+                          <span>{loc.category === 'event' ? 'Book Parking' : 'Advance'}</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </button>
                       </div>

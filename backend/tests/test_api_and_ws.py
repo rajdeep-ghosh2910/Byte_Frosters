@@ -196,11 +196,21 @@ def test_booking_lifecycle_persistence_and_expiry_reaper(client: TestClient) -> 
             "slot_id": avail_slot["id"],
             "payment_method": "upi",
             "hold_speed_multiplier": 30,
+            "event_id": "evt-nicco",
+            "event_name": "Nicco Park Live Concert",
+            "event_venue": "Salt Lake Sector IV Grounds",
+            "event_date": "Sat, Nov 28",
+            "event_time": "07:00 PM – 11:30 PM",
         },
     )
     assert booking_resp.status_code == 200
     booking = booking_resp.json()["booking"]
     assert booking["phase"] == "holding"
+    assert booking["eventId"] == "evt-nicco"
+    assert booking["eventName"] == "Nicco Park Live Concert"
+    assert booking["eventVenue"] == "Salt Lake Sector IV Grounds"
+    assert booking["eventDate"] == "Sat, Nov 28"
+    assert booking["eventTime"] == "07:00 PM – 11:30 PM"
 
     arrive_resp = client.post(
         f"/api/v1/bookings/{booking['id']}/arrive",
@@ -220,7 +230,11 @@ def test_booking_lifecycle_persistence_and_expiry_reaper(client: TestClient) -> 
     # Persistent history stored in DB
     hist = client.get("/api/v1/bookings/history", headers={"Authorization": f"Bearer {token}"})
     assert hist.status_code == 200
-    assert any(h["id"] == booking["id"] for h in hist.json()["history"])
+    historical_booking = next(
+        h for h in hist.json()["history"] if h["id"] == booking["id"]
+    )
+    assert historical_booking["eventId"] == "evt-nicco"
+    assert historical_booking["eventName"] == "Nicco Park Live Concert"
 
     # Expiry reaper test: acquire 1s TTL lock and verify reaper frees DB + Redis
     lock_resp = client.post(

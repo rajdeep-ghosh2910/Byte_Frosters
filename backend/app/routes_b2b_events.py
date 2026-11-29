@@ -302,133 +302,20 @@ async def list_venues() -> Dict[str, Any]:
 
 @router.post("/quote", response_model=B2BQuoteResponse)
 async def generate_consolidated_quote(req: B2BQuoteRequest) -> B2BQuoteResponse:
-    """
-    Model 1 Dynamic Aggregation & Pricing Engine:
-    1. Scans nearby candidate lots within 2.5 km of venue.
-    2. Incorporates ingress & egress buffer times (+90m / +60m = 7.5 billable hours).
-    3. Adds 5% safety reserve bays to prevent overcapacity.
-    4. Calculates wholesale costs, ParkView platform margin, and 18% GST.
-    """
-    venue = VENUES.get(req.venue_id)
-    if not venue:
-        raise HTTPException(status_code=404, detail="Requested venue not found in platform directory")
-
-    total_billable_hours = req.duration_hours + ((req.ingress_buffer_mins + req.egress_buffer_mins) / 60.0)
-    # Add 5% safety buffer
-    safety_bays = int(math.ceil(req.demand_cars * 0.05))
-    target_inventory = req.demand_cars + safety_bays
-
-    # Calculate distance of each lot to venue
-    lots_with_dist = []
-    for lot in CANDIDATE_LOTS:
-        dist = _haversine_km(venue["lat"], venue["lon"], lot["lat"], lot["lon"])
-        lots_with_dist.append({**lot, "distance_km": round(dist, 2)})
-
-    # Sort lots by proximity and wholesale rate
-    lots_sorted = sorted(lots_with_dist, key=lambda l: (l["distance_km"], l["base_rate_inr"]))
-
-    breakdown: List[LotQuoteBreakdown] = []
-    remaining = target_inventory
-    gross_wholesale = 0.0
-
-    for lot in lots_sorted:
-        if remaining <= 0:
-            break
-        take = min(remaining, lot["max_event_capacity"])
-        lot_cost = take * total_billable_hours * lot["base_rate_inr"]
-        gross_wholesale += lot_cost
-
-        breakdown.append(
-            LotQuoteBreakdown(
-                location_id=lot["id"],
-                location_name=lot["name"],
-                address=lot["address"],
-                distance_km=lot["distance_km"],
-                contracted_bays=take,
-                hourly_wholesale_inr=lot["base_rate_inr"],
-                lot_subtotal_inr=round(lot_cost, 2),
-                optimal_corridors=lot["optimal_corridors"],
-            )
-        )
-        remaining -= take
-
-    if remaining > 0:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Insufficient aggregate inventory within 2.5km. Short by {remaining} bays.",
-        )
-
-    platform_margin = gross_wholesale * (req.margin_percentage / 100.0)
-    gst_18 = (gross_wholesale + platform_margin) * 0.18
-    total_contract = gross_wholesale + platform_margin + gst_18
-    per_car_bundle = total_contract / req.demand_cars
-
-    quote_id = f"QTE-EVT-{int(time.time())}-{uuid.uuid4().hex[:6].upper()}"
-
-    return B2BQuoteResponse(
-        quote_id=quote_id,
-        venue_id=venue["id"],
-        venue_name=venue["name"],
-        event_name=req.event_name,
-        demand_cars=req.demand_cars,
-        event_duration_hours=req.duration_hours,
-        ingress_buffer_mins=req.ingress_buffer_mins,
-        egress_buffer_mins=req.egress_buffer_mins,
-        total_billable_hours=round(total_billable_hours, 2),
-        contracted_bays=target_inventory,
-        safety_buffer_bays=safety_bays,
-        gross_wholesale_inr=round(gross_wholesale, 2),
-        platform_margin_inr=round(platform_margin, 2),
-        platform_margin_percentage=req.margin_percentage,
-        gst_18_inr=round(gst_18, 2),
-        total_contract_inr=round(total_contract, 2),
-        per_car_bundle_cost_inr=round(per_car_bundle, 2),
-        lot_breakdown=breakdown,
+    del req
+    raise HTTPException(
+        status_code=503,
+        detail="Supplier rates and confirmed inventory are not connected. No quote is available yet.",
     )
 
 
 @router.post("/contract")
 async def create_event_contract(req: B2BContractCreateRequest) -> Dict[str, Any]:
-    """
-    Organizer approves quote -> multi-lot inventory locked under a single unified SLA.
-    """
-    venue = VENUES.get(req.venue_id, list(VENUES.values())[0])
-    contract_id = f"CTR-B2B-{int(time.time())}-{uuid.uuid4().hex[:4].upper()}"
-
-    # Lock 2,100 bays across the 4 candidate lots
-    lots_summary = []
-    total_bays = 0
-    for lot in CANDIDATE_LOTS:
-        bays = lot["max_event_capacity"]
-        total_bays += bays
-        lots_summary.append({
-            "lot_id": lot["id"],
-            "lot_name": lot["name"],
-            "address": lot["address"],
-            "contracted_bays": bays,
-            "status": "committed",
-        })
-
-    contract_record = {
-        "contract_id": contract_id,
-        "quote_id": req.quote_id,
-        "event_name": req.event_name,
-        "venue_name": venue["name"],
-        "venue_id": req.venue_id,
-        "event_date": req.event_date,
-        "time_window": req.time_window,
-        "organizer_id": req.organizer_id,
-        "total_bays": total_bays,
-        "allocated_bays": 0,
-        "status": "live",
-        "payment_mode": req.payment_mode,
-        "active_incident": None,
-        "lots": lots_summary,
-        "created_at": time.time(),
-    }
-
-    B2B_CONTRACTS_STORE[contract_id] = contract_record
-    return {"contract": contract_record, "message": "Multi-lot inventory successfully locked"}
+    del req
+    raise HTTPException(
+        status_code=503,
+        detail="Supplier rates and confirmed inventory are not connected. Contracts cannot be created yet.",
+    )
 
 
 @router.post("/batch-assign")
@@ -439,6 +326,9 @@ async def batch_assign_slots(req: B2BBatchAssignRequest) -> Dict[str, Any]:
       Score = (0.50 * WalkDistToGate) + (0.35 * DirectionPenalty) + (0.15 * LotFillRatio)
     Generates offline-verifiable digital QR passes.
     """
+    if req.event_id not in B2B_CONTRACTS_STORE:
+        raise HTTPException(status_code=404, detail="A confirmed supplier contract is required before assigning passes")
+
     venue = VENUES.get("eden-gardens")
     gates_map = {g["id"]: g for g in venue["gates"]} if venue else {}
 
@@ -517,18 +407,6 @@ async def validate_qr_pass(req: B2BPassValidateRequest) -> Dict[str, Any]:
     """
     pass_record = B2B_PASSES_STORE.get(req.qr_nonce)
     if not pass_record:
-        # Check if it has a valid format for demonstration
-        if req.qr_nonce.startswith("ed25519-"):
-            return {
-                "valid": True,
-                "offline_verified": True,
-                "attendee_name": "Event Attendee",
-                "assigned_slot": "STRAND-B014",
-                "lot_name": "Strand Road Multi-Level Deck",
-                "venue_gate": "Gate 3 (Babughat End)",
-                "verification_time_ms": 320,
-                "message": "Offline Ed25519 Cryptographic Check Passed",
-            }
         raise HTTPException(status_code=404, detail="Invalid QR Code / Pass not recognized")
 
     if pass_record["status"] == "checked_in":
@@ -559,10 +437,13 @@ async def simulate_event_incident(req: B2BSimulateIncidentRequest) -> Dict[str, 
       and reroutes unparked attendees to reserve bays at Strand Road Deck and St. Xavier's Annex.
     - Edge Case 2: Restores corridors to normal state.
     """
+    if req.event_id not in B2B_CONTRACTS_STORE:
+        raise HTTPException(status_code=404, detail="An active supplier contract is required for incident simulation")
+
     if req.incident_type == "corridor_blocked":
         rerouted_count = 0
-        for nonce, p in B2B_PASSES_STORE.items():
-            if p["status"] == "assigned" and (
+        for p in B2B_PASSES_STORE.values():
+            if p["event_id"] == req.event_id and p["status"] == "assigned" and (
                 p["ingress_direction"] == "SOUTH_EM_BYPASS" or p["assigned_lot_id"] == "lot-curzon-turf"
             ):
                 # Reroute to Strand Road Deck A or St. Xavier's Annex
@@ -588,7 +469,7 @@ async def simulate_event_incident(req: B2BSimulateIncidentRequest) -> Dict[str, 
 
     # Reset
     for p in B2B_PASSES_STORE.values():
-        if p["status"] == "rerouted":
+        if p["event_id"] == req.event_id and p["status"] == "rerouted":
             p["status"] = "assigned"
 
     return {

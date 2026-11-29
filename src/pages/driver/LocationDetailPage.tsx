@@ -54,6 +54,11 @@ export const LocationDetailPage: React.FC = () => {
   const locH3 = location ? getH3Cell(location.coordinates) : '';
   const h3Ring = location ? getH3Distance(driverH3, locH3) : 99;
   const isTatkalEligible = h3Ring <= 1 && distKm <= 1.0;
+  const parkingSearchPath = location?.category === 'event'
+    ? `/driver/event/${location.id}/parking`
+    : location
+      ? `/driver/location/${location.id}/slots`
+      : '/driver';
 
   const [privateProp, setPrivateProp] = useState<PrivatePropertyItem | null>(null);
   const [vehicleReg, setVehicleReg] = useState('WB-02-AB-4321');
@@ -233,11 +238,11 @@ export const LocationDetailPage: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => navigate(`/driver/location/${location.id}/slots?mode=tatkal`)}
+                onClick={() => navigate(`${parkingSearchPath}?mode=tatkal`)}
                 className="inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-6 py-3.5 text-sm font-black text-slate-950 shadow-lg transition hover:bg-amber-400"
               >
                 <Zap className="h-4 w-4 fill-slate-950" />
-                ⚡ Instant Tatkal Book
+                {location.category === 'event' ? 'Find Event Parking' : '⚡ Instant Tatkal Book'}
               </button>
             </div>
           </div>
@@ -331,21 +336,19 @@ export const LocationDetailPage: React.FC = () => {
               {isTatkalEligible && (
                 <button
                   type="button"
-                  onClick={() =>
-                    navigate(`/driver/location/${location.id}/slots?mode=tatkal`)
-                  }
+                  onClick={() => navigate(`${parkingSearchPath}?mode=tatkal`)}
                   className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-500 px-5 py-3.5 text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-400"
                 >
                   <Zap className="h-4 w-4 fill-slate-950" />
-                  ⚡ Tatkal Instant
+                  {location.category === 'event' ? 'Find Event Parking' : '⚡ Tatkal Instant'}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => navigate(`/driver/location/${location.id}/slots`)}
+                onClick={() => navigate(parkingSearchPath)}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-800"
               >
-                Advance Booking <ArrowRight className="h-4 w-4" />
+                {location.category === 'event' ? 'Book Parking' : 'Advance Booking'} <ArrowRight className="h-4 w-4" />
               </button>
             </div>
           </div>

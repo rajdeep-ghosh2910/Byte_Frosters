@@ -20,6 +20,12 @@ import {
 } from '../../lib/privateApi';
 import { useParkViewStore } from '../../store/useParkViewStore';
 
+function getLocalDateInputValue(): string {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().slice(0, 10);
+}
+
 export const MonthlyAndAutoCarePage: React.FC = () => {
   const pushToast = useParkViewStore((s) => s.pushToast);
 
@@ -41,7 +47,7 @@ export const MonthlyAndAutoCarePage: React.FC = () => {
   // AutoCare booking form
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [carePropId, setCarePropId] = useState('');
-  const [careDate, setCareDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [careDate, setCareDate] = useState(getLocalDateInputValue);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -121,12 +127,24 @@ export const MonthlyAndAutoCarePage: React.FC = () => {
 
   const handleBookAutoCare = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedServiceId || !carePropId) return;
+    if (!selectedServiceId || !carePropId) {
+      pushToast({
+        title: 'Select a service and parking location',
+        tone: 'warning',
+      });
+      return;
+    }
     try {
       await privateNetworkApi.bookAutoCare({
         service_id: selectedServiceId,
         property_id: carePropId,
-        subscription_id: mySubs[0]?.id ?? null,
+        subscription_id:
+          mySubs.find(
+            (subscription) =>
+              subscription.propertyId === carePropId &&
+              subscription.vehicleReg === vehicleReg.trim().toUpperCase() &&
+              subscription.status === 'active'
+          )?.id ?? null,
         vehicle_reg: vehicleReg.trim().toUpperCase(),
         scheduled_date: careDate,
       });
@@ -386,7 +404,7 @@ export const MonthlyAndAutoCarePage: React.FC = () => {
                             {b.vehicleReg} • {b.scheduledDate}
                           </p>
                           <p className="text-[#717889]">
-                            Paid ₹{b.amountPaid} • Status: <strong className="capitalize">{b.status}</strong>
+                            Package ₹{b.amountPaid} • Status: <strong className="capitalize">{b.status}</strong>
                           </p>
                         </div>
                         {b.status === 'completed' && !b.rating && (
@@ -459,6 +477,7 @@ export const MonthlyAndAutoCarePage: React.FC = () => {
                 <input
                   type="date"
                   required
+                  min={getLocalDateInputValue()}
                   value={careDate}
                   onChange={(e) => setCareDate(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-black/15 dark:border-white/15 bg-transparent px-3 py-2 text-sm"

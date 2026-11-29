@@ -17,7 +17,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Users,
-  Zap,
 } from 'lucide-react';
 import { RolePortalShell } from '../../components/shared/RolePortalShell';
 import { StatusBadge } from '../../components/shared/StatusBadge';
@@ -220,7 +219,15 @@ export const PartnerDashboardPage: React.FC = () => {
   const propertyIncidents = (detail?.incidents as Array<Record<string, unknown>> | undefined) ?? [];
   const freeSlotsCount = slots.filter((s) => s.status === 'available').length;
   const totalSlotsCount = slots.length || selectedProperty?.verifiedCapacity || selectedProperty?.estimatedCapacity || 0;
-  const procedureSteps = ['Submitted', 'Under Review', 'Inspection Scheduled', 'Approved', 'Agreement Pending', 'Active'];
+  const procedureSteps = [
+    'Submitted',
+    'Under Review',
+    'Inspection Scheduled',
+    'More Information Required',
+    'Approved',
+    'Agreement Pending',
+    'Active',
+  ];
 
   useEffect(() => {
     if (authRequired || !selectedPropId) return;
@@ -458,18 +465,18 @@ export const PartnerDashboardPage: React.FC = () => {
                     <p className="font-bold text-emerald-900 dark:text-emerald-200">
                       Approval &amp; Live Operations Procedure
                     </p>
-                    {selectedProperty.status !== 'Active' ? (
+                    {selectedProperty.status === 'More Information Required' ? (
                       <button
                         type="button"
-                        onClick={() =>
-                          navigate(
-                            `/admin/private-network?propertyId=${encodeURIComponent(selectedProperty.id)}&tab=applications`
-                          )
-                        }
+                        onClick={() => navigate(`/partner/apply?propertyId=${encodeURIComponent(selectedProperty.id)}`)}
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-bold text-white hover:bg-emerald-800"
                       >
-                        <Zap className="h-3.5 w-3.5" /> Fast-Track Verify &amp; Activate in Admin →
+                        <FileText className="h-3.5 w-3.5" /> Provide Requested Information →
                       </button>
+                    ) : selectedProperty.status !== 'Active' ? (
+                      <span className="text-[11px] font-semibold text-[#717889]">
+                        ParkView review is in progress. Refresh the dashboard for status updates.
+                      </span>
                     ) : (
                       selectedProperty.linkedLocationId && (
                         <button
@@ -599,7 +606,7 @@ export const PartnerDashboardPage: React.FC = () => {
                   </div>
                   {slots.length === 0 ? (
                     <p className="mt-2 text-xs text-[#717889]">
-                      Parking slots will appear once verification &amp; activation are completed. Use &ldquo;Fast-Track Verify &amp; Activate in Admin&rdquo; above to preview immediately.
+                      Parking slots will appear after ParkView completes verification and activation.
                     </p>
                   ) : (
                     <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-6">

@@ -133,12 +133,12 @@ export const AutoCareProviderPage: React.FC = () => {
                     {b.vehicleReg} • Scheduled {b.scheduledDate}
                   </p>
                   <p className="text-[#717889]">
-                    Property: {b.propertyId.slice(0, 8)} • Amount: ₹{b.amountPaid} • Status:{' '}
+                    Property: {b.propertyId.slice(0, 8)} • Package: ₹{b.amountPaid} • Status:{' '}
                     <strong className="capitalize text-emerald-700 dark:text-emerald-400">{b.status}</strong>
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {b.status === 'pending' && (
+                  {(b.status === 'pending' || b.status === 'assigned') && (
                     <button
                       type="button"
                       onClick={() => void advanceStatus(b.id, 'in_progress')}
@@ -147,7 +147,7 @@ export const AutoCareProviderPage: React.FC = () => {
                       <Wrench className="h-3.5 w-3.5" /> Start Service
                     </button>
                   )}
-                  {(b.status === 'pending' || b.status === 'assigned' || b.status === 'in_progress') && (
+                  {b.status === 'in_progress' && (
                     <button
                       type="button"
                       onClick={() => void advanceStatus(b.id, 'completed')}

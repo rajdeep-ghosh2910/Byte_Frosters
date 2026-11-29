@@ -222,6 +222,12 @@ export const privateNetworkApi = {
       body: JSON.stringify(payload),
     }),
 
+  updatePropertyApplication: (id: string, payload: Record<string, unknown>) =>
+    privFetch<{ message: string; property: PrivatePropertyItem }>(
+      `/api/private-properties/${id}/application`,
+      { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
+
   getMyProperties: () =>
     privFetch<{ properties: PrivatePropertyItem[] }>('/api/private-properties/my-properties'),
 

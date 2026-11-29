@@ -245,8 +245,14 @@ class BookingModel(Base):
     booking_code: Mapped[Optional[str]] = mapped_column(String(48), nullable=True, index=True)
     booking_date: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     time_slot: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    event_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    event_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    event_venue: Mapped[Optional[str]] = mapped_column(String(240), nullable=True)
+    event_date: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    event_time: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     duration_hours: Mapped[int] = mapped_column(Integer, default=1)
     vehicle_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    vehicle_category: Mapped[str] = mapped_column(String(24), default="four_wheeler")
     total_amount: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     qr_payload: Mapped[Optional[str]] = mapped_column(String(240), nullable=True, index=True)
     payment_auth_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -273,8 +279,14 @@ class BookingModel(Base):
             "bookingCode": self.booking_code,
             "bookingDate": self.booking_date,
             "timeSlot": self.time_slot,
+            "eventId": self.event_id,
+            "eventName": self.event_name,
+            "eventVenue": self.event_venue,
+            "eventDate": self.event_date,
+            "eventTime": self.event_time,
             "durationHours": self.duration_hours,
             "vehicleNumber": self.vehicle_number,
+            "vehicleCategory": self.vehicle_category,
             "totalAmount": self.total_amount if self.total_amount is not None else self.min_prepaid_amount,
             "qrPayload": self.qr_payload,
             "paymentAuthId": self.payment_auth_id,

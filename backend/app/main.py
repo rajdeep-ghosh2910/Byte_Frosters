@@ -50,6 +50,7 @@ from .qr_service import resolve_public_base_url
 from .redis_layer import redis_layer
 from .routes_private import router as private_network_router
 from .routes_b2b_events import router as b2b_events_router
+from .routes_concerts import router as concerts_router
 from .services.booking_service import BookingService
 from .services.role_service import RoleService
 from .ws import SlotWebSocketManager
@@ -121,6 +122,7 @@ app.add_middleware(
 )
 app.include_router(private_network_router)
 app.include_router(b2b_events_router)
+app.include_router(concerts_router)
 
 
 @app.get("/api/v1/health")
@@ -373,8 +375,14 @@ async def create_booking(
         time_slot=payload.time_slot,
         duration_hours=payload.duration_hours,
         vehicle_number=payload.vehicle_number,
+        vehicle_category=payload.vehicle_category,
         total_amount=payload.total_amount,
         payment_auth_id=payload.payment_auth_id,
+        event_id=payload.event_id,
+        event_name=payload.event_name,
+        event_venue=payload.event_venue,
+        event_date=payload.event_date,
+        event_time=payload.event_time,
         public_base_url=resolve_public_base_url(request),
     )
     await _broadcast_event(

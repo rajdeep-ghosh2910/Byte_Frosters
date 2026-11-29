@@ -6,7 +6,7 @@ import json
 import time
 from typing import AsyncGenerator
 
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from .config import DATABASE_URL, JWT_SECRET
@@ -81,6 +81,8 @@ async def init_db_and_seed() -> None:
     """Create schema if missing and idempotently seed Kolkata locations & role accounts."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_migrate_booking_event_columns)
+        await conn.run_sync(_migrate_concert_payment_columns)
 
     async with async_session_factory() as session:
         loc_count = await session.scalar(select(func.count(ParkingLocationModel.id)))
@@ -317,6 +319,7 @@ async def init_db_and_seed() -> None:
             session.add(
                 AutoCareProviderModel(
                     id="prov-karan",
+                    user_id=f"usr-{hashlib.sha1(b'autocare_provider:autocare@parkview.in').hexdigest()[:10]}",
                     full_name="Karan AutoCare Team",
                     mobile="+91 98301 77420",
                     verified=True,
@@ -324,6 +327,17 @@ async def init_db_and_seed() -> None:
                     active=True,
                 )
             )
+        else:
+            provider = await session.scalar(
+                select(AutoCareProviderModel).where(
+                    AutoCareProviderModel.full_name == "Karan AutoCare Team",
+                    AutoCareProviderModel.user_id.is_(None),
+                )
+            )
+            if provider:
+                provider.user_id = (
+                    f"usr-{hashlib.sha1(b'autocare_provider:autocare@parkview.in').hexdigest()[:10]}"
+                )
 
         priv_count = await session.scalar(select(func.count(PrivatePropertyModel.id)))
         if not priv_count:
@@ -683,3 +697,47 @@ async def init_db_and_seed() -> None:
             )
 
         await session.commit()
+
+
+def _migrate_booking_event_columns(connection) -> None:
+    inspector = inspect(connection)
+    if not inspector.has_table("bookings"):
+        return
+    existing_columns = {
+        column["name"] for column in inspector.get_columns("bookings")
+    }
+    columns = {
+        "event_id": "VARCHAR(64)",
+        "event_name": "VARCHAR(200)",
+        "event_venue": "VARCHAR(240)",
+        "event_date": "VARCHAR(120)",
+        "event_time": "VARCHAR(120)",
+        "vehicle_category": "VARCHAR(24) NOT NULL DEFAULT 'four_wheeler'",
+    }
+    for column_name, column_type in columns.items():
+        if column_name not in existing_columns:
+            connection.execute(
+                text(f"ALTER TABLE bookings ADD COLUMN {column_name} {column_type}")
+            )
+
+
+def _migrate_concert_payment_columns(connection) -> None:
+    inspector = inspect(connection)
+    if not inspector.has_table("concert_coordination_payments"):
+        return
+    existing_columns = {
+        column["name"]
+        for column in inspector.get_columns("concert_coordination_payments")
+    }
+    columns = {
+        "refund_reason": "TEXT NOT NULL DEFAULT ''",
+        "coordination_fee_total": "INTEGER NOT NULL DEFAULT 0",
+    }
+    for column_name, column_type in columns.items():
+        if column_name not in existing_columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE concert_coordination_payments "
+                    f"ADD COLUMN {column_name} {column_type}"
+                )
+            )

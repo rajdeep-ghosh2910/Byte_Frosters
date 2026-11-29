@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import {
   ActiveBooking,
+  Concert,
+  ConcertCoordinationPayment,
+  ConcertWorkflowRequest,
+  EventBookingContext,
   LocationCategory,
   ParkingLocation,
   ParkingZoneFloor,
@@ -23,6 +27,7 @@ import {
 import {
   getAuthToken,
   parkViewApi,
+  concertOrganizerApi,
   setAuthToken,
   SlotLockRecord,
 } from '../lib/api';
@@ -122,7 +127,12 @@ interface ParkViewState {
   holdSpeedMultiplier: 1 | 30;
   setHoldSpeedMultiplier: (m: 1 | 30) => void;
 
-  startBookingPayment: (locationId: string, zoneId: string, slotId: string) => void;
+  startBookingPayment: (
+    locationId: string,
+    zoneId: string,
+    slotId: string,
+    eventContext?: EventBookingContext
+  ) => void;
   confirmMockPayment: (
     method: 'upi' | 'card' | 'wallet',
     advanceDetails?: {
@@ -130,6 +140,7 @@ interface ParkViewState {
       timeSlot?: string;
       durationHours?: number;
       vehicleNumber?: string;
+      vehicleCategory?: 'two_wheeler' | 'four_wheeler';
       totalAmount?: number;
       paymentAuthId?: string;
     }
@@ -154,6 +165,34 @@ interface ParkViewState {
   markAllNotificationsRead: () => void;
 
   // Organizer Operations
+  organiserConcerts: Concert[];
+  organiserConcertsLoading: boolean;
+  organiserConcertsError: string | null;
+  getOrganiserConcerts: () => Promise<void>;
+  createConcert: (payload: Parameters<typeof concertOrganizerApi.create>[0]) => Promise<Concert>;
+  updateConcert: (
+    concertId: string,
+    payload: Parameters<typeof concertOrganizerApi.update>[1]
+  ) => Promise<Concert>;
+  submitConcertForApproval: (concertId: string) => Promise<Concert>;
+  calculateCoordinationFee: (confirmedCapacity: number) => number;
+  initiateOrganiserPayment: (
+    concertId: string,
+    paymentMethod: 'upi' | 'card' | 'netbanking'
+  ) => Promise<{ payment: ConcertCoordinationPayment; concert: Concert; sandbox: boolean }>;
+  requestAdditionalCapacity: (
+    concertId: string,
+    additionalCapacity: number,
+    reason: string
+  ) => Promise<ConcertWorkflowRequest>;
+  requestConcertCancellation: (
+    concertId: string,
+    reason: string
+  ) => Promise<ConcertWorkflowRequest>;
+  updateProviderAllocation: (
+    concertId: string,
+    allocations: Array<{ provider_id: string; confirmed_capacity: number }>
+  ) => Promise<Concert>;
   organizerEvents: OrganizerEvent[];
   createOrganizerEvent: (input: {
     name: string;
@@ -455,6 +494,9 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       activeCheckoutLock: null,
       activeBooking: null,
       bookingHistory: [],
+      organiserConcerts: [],
+      organiserConcertsLoading: false,
+      organiserConcertsError: null,
     });
   },
 
@@ -515,6 +557,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       if (role === 'organizer') {
         const evRes = await parkViewApi.fetchOrganizerEvents();
         set({ organizerEvents: evRes.events });
+        await get().getOrganiserConcerts();
       } else if (role === 'mall') {
         const camRes = await parkViewApi.fetchMallCameras();
         set({ mallCameras: camRes.cameras });
@@ -717,7 +760,9 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
 
     if (
       prevLock &&
-      (prevLock.slotId !== slotId || prevLock.locationId !== locationId)
+      (prevLock.slotId !== slotId ||
+        prevLock.zoneId !== zoneId ||
+        prevLock.locationId !== locationId)
     ) {
       set({ activeCheckoutLock: null });
       if (getAuthToken()) {
@@ -738,8 +783,9 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
         })
         .catch((err: Error) => {
           set({ selectedSlotId: null, activeCheckoutLock: null });
+          void get().refreshLocationsFromBackend();
           get().pushToast({
-            title: `Could not lock ${slotId}`,
+            title: `${slotId} is no longer available`,
             description: err.message,
             tone: 'warning',
           });
@@ -752,7 +798,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   holdSpeedMultiplier: 1,
   setHoldSpeedMultiplier: (holdSpeedMultiplier) => set({ holdSpeedMultiplier }),
 
-  startBookingPayment: (locationId, zoneId, slotId) => {
+  startBookingPayment: (locationId, zoneId, slotId, eventContext) => {
     const loc = get().locations.find((l) => l.id === locationId);
     const zone = loc?.zones.find((z) => z.id === zoneId);
     if (!loc || !zone) return;
@@ -764,6 +810,11 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       id: `PV-${Math.floor(100000 + Math.random() * 900000)}`,
       locationId: loc.id,
       locationName: loc.name,
+      eventId: eventContext?.id,
+      eventName: eventContext?.name,
+      eventVenue: eventContext?.venue,
+      eventDate: eventContext?.date,
+      eventTime: eventContext?.time,
       zoneId: zone.id,
       zoneLabel: zone.label,
       slotId,
@@ -801,11 +852,22 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
           time_slot: advanceDetails?.timeSlot,
           duration_hours: advanceDetails?.durationHours,
           vehicle_number: advanceDetails?.vehicleNumber,
+          vehicle_category: advanceDetails?.vehicleCategory,
           total_amount: advanceDetails?.totalAmount,
           payment_auth_id: advanceDetails?.paymentAuthId,
+          event_id: activeBooking.eventId,
+          event_name: activeBooking.eventName,
+          event_venue: activeBooking.eventVenue,
+          event_date: activeBooking.eventDate,
+          event_time: activeBooking.eventTime,
         });
         const mergedBooking: ActiveBooking = {
           ...res.booking,
+          eventId: res.booking.eventId ?? activeBooking.eventId,
+          eventName: res.booking.eventName ?? activeBooking.eventName,
+          eventVenue: res.booking.eventVenue ?? activeBooking.eventVenue,
+          eventDate: res.booking.eventDate ?? activeBooking.eventDate,
+          eventTime: res.booking.eventTime ?? activeBooking.eventTime,
           bookingCode:
             res.booking.bookingCode ??
             `BMS-PV-${res.booking.id.replace('PV-', '')}`,
@@ -815,6 +877,10 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
             advanceDetails?.timeSlot ?? res.booking.timeSlot ?? '06:00 PM – 2 hrs',
           durationHours:
             advanceDetails?.durationHours ?? res.booking.durationHours ?? 2,
+          vehicleCategory:
+            advanceDetails?.vehicleCategory ??
+            res.booking.vehicleCategory ??
+            'four_wheeler',
           vehicleNumber:
             advanceDetails?.vehicleNumber ?? res.booking.vehicleNumber ?? 'WB-02-AK-9142',
           totalAmount:
@@ -895,6 +961,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
       timeSlot: advanceDetails?.timeSlot ?? '06:00 PM – 08:00 PM',
       durationHours,
       vehicleNumber: advanceDetails?.vehicleNumber ?? 'WB-02-AK-9142',
+      vehicleCategory: advanceDetails?.vehicleCategory ?? 'four_wheeler',
       totalAmount,
       minPrepaidAmount: totalAmount,
       paymentMethod: method,
@@ -1177,7 +1244,7 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
   clearActiveBooking: () => set({ activeBooking: null, selectedSlotId: null }),
 
   tickSimulatedLotActivity: () => {
-    if (get().wsConnected) return;
+    if (get().wsConnected || get().backendConnected) return;
     const { locations, activeBooking } = get();
     const locIdx = Math.floor(Math.random() * locations.length);
     const updated = locations.map((loc, idx) => {
@@ -1258,6 +1325,96 @@ export const useParkViewStore = create<ParkViewState>((set, get) => ({
     set((s) => ({
       notifications: s.notifications.map((n) => ({ ...n, unread: false })),
     })),
+
+  organiserConcerts: [],
+  organiserConcertsLoading: false,
+  organiserConcertsError: null,
+  getOrganiserConcerts: async () => {
+    set({ organiserConcertsLoading: true, organiserConcertsError: null });
+    try {
+      const result = await concertOrganizerApi.list();
+      set({ organiserConcerts: result.concerts });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Concerts could not be loaded.';
+      set({ organiserConcertsError: message });
+      throw error;
+    } finally {
+      set({ organiserConcertsLoading: false });
+    }
+  },
+  createConcert: async (payload) => {
+    const result = await concertOrganizerApi.create(payload);
+    set((state) => ({
+      organiserConcerts: [result.concert, ...state.organiserConcerts],
+    }));
+    return result.concert;
+  },
+  updateConcert: async (concertId, payload) => {
+    const result = await concertOrganizerApi.update(concertId, payload);
+    set((state) => ({
+      organiserConcerts: state.organiserConcerts.map((concert) =>
+        concert.id === concertId ? result.concert : concert
+      ),
+    }));
+    return result.concert;
+  },
+  submitConcertForApproval: async (concertId) => {
+    const result = await concertOrganizerApi.submitForApproval(concertId);
+    set((state) => ({
+      organiserConcerts: state.organiserConcerts.map((concert) =>
+        concert.id === concertId ? result.concert : concert
+      ),
+    }));
+    return result.concert;
+  },
+  calculateCoordinationFee: (confirmedCapacity) =>
+    Math.max(0, Math.trunc(confirmedCapacity)) * 10,
+  initiateOrganiserPayment: async (concertId, paymentMethod) => {
+    const result = await concertOrganizerApi.initiatePayment(
+      concertId,
+      paymentMethod
+    );
+    set((state) => ({
+      organiserConcerts: state.organiserConcerts.map((concert) =>
+        concert.id === concertId ? result.concert : concert
+      ),
+    }));
+    return result;
+  },
+  requestAdditionalCapacity: async (
+    concertId,
+    additionalCapacity,
+    reason
+  ) => {
+    const result = await concertOrganizerApi.requestAdditionalCapacity(
+      concertId,
+      additionalCapacity,
+      reason
+    );
+    await get().getOrganiserConcerts();
+    return result.request;
+  },
+  requestConcertCancellation: async (concertId, reason) => {
+    const result = await concertOrganizerApi.requestCancellation(
+      concertId,
+      reason
+    );
+    await get().getOrganiserConcerts();
+    return result.request;
+  },
+  updateProviderAllocation: async (concertId, allocations) => {
+    const result = await concertOrganizerApi.updateProviderAllocation(
+      concertId,
+      allocations
+    );
+    set((state) => ({
+      organiserConcerts: state.organiserConcerts.map((concert) =>
+        concert.id === concertId ? result.concert : concert
+      ),
+    }));
+    return result.concert;
+  },
 
   organizerEvents: INITIAL_ORGANIZER_EVENTS,
   createOrganizerEvent: ({ name, date, time, locationName, pricePerHour }) => {

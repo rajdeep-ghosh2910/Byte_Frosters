@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Dict, List, Literal, Optional
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, Field, field_validator
 
 
 PropertyType = Literal[
@@ -218,6 +220,17 @@ class AutoCareBookingCreateRequest(BaseModel):
     subscription_id: Optional[str] = None
     vehicle_reg: str = Field(..., min_length=3)
     scheduled_date: str
+
+    @field_validator("scheduled_date")
+    @classmethod
+    def validate_scheduled_date(cls, value: str) -> str:
+        try:
+            scheduled_date = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("scheduled_date must use YYYY-MM-DD format") from exc
+        if scheduled_date < date.today():
+            raise ValueError("scheduled_date cannot be in the past")
+        return value
 
 
 class AutoCareBookingStatusRequest(BaseModel):

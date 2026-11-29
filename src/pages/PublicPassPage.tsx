@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Calendar,
   Car,
@@ -23,7 +23,6 @@ import { ThemeToggle } from '../components/shared/ThemeToggle';
  */
 export const PublicPassPage: React.FC = () => {
   const { bookingId = '' } = useParams<{ bookingId: string }>();
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const [pass, setPass] = useState<VenuePassDetails | null>(null);
@@ -45,37 +44,6 @@ export const PublicPassPage: React.FC = () => {
       })
       .catch((err) => {
         if (cancelled) return;
-        // Fallback to URL query details if scanned from a local-only demo pass
-        const qVenue = searchParams.get('v');
-        const qSpot = searchParams.get('s');
-        if (qVenue && qSpot) {
-          setPass({
-            bookingType: 'Advance M-Ticket',
-            bookingId,
-            bookingCode: searchParams.get('code') || `BMS-PV-${bookingId.replace('PV-', '')}`,
-            bookingPin: searchParams.get('pin') || bookingId.slice(-6).toUpperCase(),
-            venueName: qVenue,
-            venueAddress: searchParams.get('addr') || 'Kolkata Verified Venue',
-            neighborhood: searchParams.get('nb') || 'Kolkata',
-            zoneLabel: searchParams.get('z') || 'Designated Parking Zone',
-            slotId: qSpot,
-            driverName: searchParams.get('n') || 'ParkView Driver',
-            driverContact: '',
-            vehicleNumber: searchParams.get('veh') || 'WB-02-AK-9142',
-            vehicleType: 'Cars / Standard',
-            bookingDate: searchParams.get('d') || 'Today, 28 Nov',
-            timeSlot: searchParams.get('t') || '06:00 PM',
-            durationHours: Number(searchParams.get('dur') || '2'),
-            amountPaid: Number(searchParams.get('amt') || '120'),
-            overtimeRate: 60,
-            paymentMethod: 'UPI',
-            nonCancellable: true,
-            status: 'confirmed',
-            qrPayload: window.location.href,
-          });
-          setLoading(false);
-          return;
-        }
         setError(err instanceof Error ? err.message : 'Parking pass not found.');
         setLoading(false);
       });
@@ -83,7 +51,7 @@ export const PublicPassPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [bookingId, searchParams]);
+  }, [bookingId]);
 
   return (
     <div className="min-h-screen bg-[#F6F5F1] px-4 py-6 text-[#111318] dark:bg-[#090F0C] dark:text-white">
